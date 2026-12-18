@@ -5,7 +5,14 @@
 luci-theme-argon
 luci-app-argon-config
 
-# 代理前端：只留 PassWall（OpenClash 已去掉，要恢复就去掉下面那行的 #，并把 feeds.conf.extra 里 openclash 源一起放开）
+# 额外主题：B70 只有 32MB 镜像上限，装 PassWall 后再加主题很容易超。
+# 想试就逐个去掉 # 编译一次看 Image too big；确定保留哪个之后，
+# 把 diy.sh 里 99-default-theme 的 argon 改成对应目录名即可设成默认。
+#luci-theme-neobird
+luci-theme-netgear
+luci-theme-edge
+
+# 代理前端：只留 PassWall。OpenClash 已去掉，workflow 里也做了强制关闭
 luci-compat
 #luci-app-openclash
 luci-app-passwall
@@ -16,6 +23,6 @@ luci-app-mwan3
 luci-app-ttyd
 luci-app-ddns
 luci-app-upnp
-luci-app-wol
+#luci-app-wol        # 网络唤醒，已去掉（workflow 里也做了强制禁用）
 luci-app-statistics
 luci-app-diskman
