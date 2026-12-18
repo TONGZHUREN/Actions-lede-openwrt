@@ -11,12 +11,11 @@ luci-app-argon-config
 #luci-theme-netgear
 #luci-theme-edge
 
-# 代理前端：PassWall + OpenClash 都要
-# OpenClash 只打包界面，clash/mihomo 核心不打包 —— 装好后在 LuCI 的 OpenClash 页面里
-# 在线更新核心，它会下到 /etc/openclash/core（落在 93MB 的 overlay 数据分区，不占固件）
-# ssr-plus 已删除，configs/b70-disable.list 里强制关闭
+# 代理前端：只留 PassWall
+# OpenClash 已去掉（含 10.4MB 的 GeoSite.dat 和两套面板，压缩后约 7.75MB，全砍）
+# ssr-plus 仍在 configs/b70-disable.list 里强制关闭，本次不装
 luci-compat
-luci-app-openclash
+#luci-app-openclash   # 已去掉
 luci-app-passwall
 
 # 多 WAN 负载均衡 / 故障切换
