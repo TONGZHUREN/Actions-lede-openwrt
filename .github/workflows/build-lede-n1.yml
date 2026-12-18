@@ -1,0 +1,272 @@
+name: Build LEDE (Phicomm N1)
+
+# 斐讯 N1 旁路由固件：Amlogic S905D / aarch64 / 2GB RAM / 8GB eMMC
+# 与 B70 的 workflow 互相独立：并发组、产物名、缓存键都分开，可以同时跑
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "本次额外插件，逗号或空格分隔"
+        type: string
+        required: false
+        default: ""
+      make_release:
+        description: "编译完成后发布 Release"
+        type: boolean
+        default: true
+  schedule:
+    - cron: "0 18 * * 5"   # UTC 周五 18:00 = 北京周六 02:00
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lede-n1-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TARGET_HINT: phicomm-n1
+  CONFIG_FILE: configs/n1.config
+  PKG_FILE: configs/n1-packages.list
+  DIY_SCRIPT: diy-n1.sh
+
+jobs:
+  build:
+    name: Compile Phicomm N1 firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler \
+            dosfstools mtools parted u-boot-tools util-linux \
+            fastjar file flex g++-multilib gawk gcc-multilib gettext genisoimage \
+            git gperf help2man intltool jq libc6-dev-i386 libelf-dev libfuse-dev \
+            libglib2.0-dev libgmp-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses-dev libnsl-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool llvm ninja-build p7zip-full patch pkgconf python3 python3-dev \
+            python3-pyelftools python3-setuptools qemu-utils rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs unzip wget xmlto xxd \
+            xz-utils zlib1g-dev zstd
+          sudo apt-get clean
+
+      - name: Prepare feeds
+        run: |
+          set -euo pipefail
+          # 第三方源插到最前面，让 openclash / passwall 的包优先于基础源
+          if [ -f feeds.conf.extra ]; then
+            { cat feeds.conf.extra; cat feeds.conf.default; } > /tmp/feeds.merged
+            mv /tmp/feeds.merged feeds.conf.default
+            echo "已合并 feeds.conf.extra:"
+            cat feeds.conf.extra
+          fi
+          ./scripts/feeds update -a
+          # passwall 官方要求先删掉基础源里的核心库和旧 LuCI 版本
+          if [ -f feeds.conf.extra ] && grep -q passwall feeds.conf.extra; then
+            stale="xray-core v2ray-geodata sing-box chinadns-ng dns2socks hysteria ipt2socks microsocks naiveproxy shadowsocks-rust shadowsocksr-libev simple-obfs tcping v2ray-plugin xray-plugin geoview shadow-tls smartdns"
+            for pkg in $stale; do rm -rf "feeds/packages/net/$pkg"; done
+            rm -rf feeds/luci/applications/luci-app-passwall
+          fi
+          ./scripts/feeds install -a
+
+      - name: Load device config
+        run: |
+          if [ -f "$CONFIG_FILE" ]; then
+            echo "使用 $CONFIG_FILE"
+            cp "$CONFIG_FILE" .config
+          else
+            echo "未找到 $CONFIG_FILE，使用内置 Phicomm N1 配置"
+            cat > .config <<'EOF'
+          CONFIG_TARGET_amlogic=y
+          CONFIG_TARGET_amlogic_mesongx=y
+          CONFIG_TARGET_amlogic_mesongx_DEVICE_phicomm_n1=y
+          CONFIG_TARGET_KERNEL_PARTSIZE=32
+          CONFIG_TARGET_ROOTFS_PARTSIZE=2048
+          CONFIG_TARGET_ROOTFS_EXT4FS=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_LUCI_LANG_zh_Hans=y
+          EOF
+          fi
+
+      - name: Apply package selection
+        env:
+          EXTRA_PACKAGES: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          {
+            if [ -f "$PKG_FILE" ]; then sed -e 's/#.*//' "$PKG_FILE"; fi
+            printf '%s\n' "$EXTRA_PACKAGES" | tr ',;' '\n\n'
+          } | tr -d ' \t\r' | sed -E -e 's/=(y|m)$//' -e '/^$/d' | sort -u > /tmp/requested.txt
+
+          echo "本次请求的插件："
+          cat /tmp/requested.txt || true
+          while read -r pkg; do
+            [ -z "$pkg" ] && continue
+            case "$pkg" in
+              CONFIG_*) echo "$pkg=y" >> .config ;;
+              *)        echo "CONFIG_PACKAGE_${pkg}=y" >> .config ;;
+            esac
+          done < /tmp/requested.txt
+
+      - name: DIY script
+        run: |
+          if [ -f "$DIY_SCRIPT" ]; then bash "$DIY_SCRIPT"; else echo "没有 $DIY_SCRIPT，跳过"; fi
+
+      - name: Finalize config
+        run: |
+          set -euo pipefail
+          make defconfig
+          cp .config "config.effective-${{ env.TARGET_HINT }}.config"
+          missing=""
+          while read -r pkg; do
+            [ -z "$pkg" ] && continue
+            if [[ "$pkg" == CONFIG_* ]]; then key="$pkg"; else key="CONFIG_PACKAGE_$pkg"; fi
+            if grep -qxF "${key}=y" .config || grep -qxF "${key}=m" .config; then
+              echo "  ✓ ${key}=y"
+            else
+              echo "  ✗ ${key} 未生效"
+              missing="$missing $key"
+            fi
+          done < /tmp/requested.txt
+          if [ -n "$missing" ]; then
+            {
+              echo "### 以下插件未进入配置"
+              echo "多半是当前 feed 里没有这个包，或依赖不满足："
+              echo '```'
+              echo "$missing" | tr ' ' '\n' | sed '/^$/d'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Cache downloads
+        uses: actions/cache@v6
+        with:
+          path: dl
+          key: lede-dl-${{ env.TARGET_HINT }}-${{ github.run_id }}
+          restore-keys: |
+            lede-dl-${{ env.TARGET_HINT }}-
+            lede-dl-
+
+      - name: Download sources
+        env:
+          CURL_OPTIONS: --speed-limit 1024 --speed-time 60
+        run: |
+          for goal in tools/flock/compile tools/download toolchain/download package/download target/download; do
+            make -j"$(nproc)" "$goal" || make -j1 V=s "$goal"
+          done
+
+      - name: Build firmware
+        run: |
+          make -j"$(( $(nproc) * 2 + 2 ))" || make -j1 V=s
+
+      - name: Verify and collect images
+        run: |
+          set -euo pipefail
+          images=$(dirname "$(find bin/targets -name profiles.json -print -quit)")
+          echo "images dir: $images"
+          (cd "$images" && sha256sum -c sha256sums)
+          mkdir -p firmware
+          cp "$images"/profiles.json "$images"/config.buildinfo "$images"/feeds.buildinfo \
+             "$images"/version.buildinfo firmware/ 2>/dev/null || true
+          find "$images" -maxdepth 1 -type f \
+            \( -name '*.img.gz' -o -name '*.img' -o -name '*.bin' -o -name '*.itb' \
+               -o -name '*.tar.gz' -o -name '*.manifest' \) \
+            -exec cp {} firmware/ \;
+          git rev-parse HEAD > firmware/source-revision.txt
+          cp "config.effective-${{ env.TARGET_HINT }}.config" firmware/
+          (cd firmware && sha256sum ./* > ../sha256sums)
+          mv sha256sums firmware/
+          ls -lh firmware
+          {
+            echo "### 固件"
+            echo '```'
+            ls -1 firmware/*.img.gz firmware/*.img 2>/dev/null || true
+            echo '```'
+            echo "N1 刷机：balenaEtcher 把 img 写到 U 盘 → 插 N1 靠 HDMI 那侧的 USB 口上电 → 启动后跑安装脚本写进 eMMC。"
+            echo "开箱默认已是旁路由模式：192.168.2.2，网关/DNS 指向 192.168.2.1，DHCP 已关。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: lede-${{ env.TARGET_HINT }}-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-n1-${{ github.run_number }}.${{ github.run_attempt }}
+          path: |
+            .config
+            logs/
+            bin/targets/**/*.log
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  release:
+    name: Publish release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.make_release || github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: lede-${{ env.TARGET_HINT }}-${{ github.run_number }}
+          path: firmware
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TZ: Asia/Shanghai
+        run: |
+          set -euo pipefail
+          cd firmware
+          sha256sum -c sha256sums
+          tag="lede-${{ env.TARGET_HINT }}-$(date +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Phicomm N1 固件，Amlogic S905D / aarch64，ext4，rootfs 2048MB。
+
+          - 默认地址：http://192.168.2.2（旁路由；主路由 B70 为 192.168.2.1）
+          - 默认 WiFi：PCDN-N1，无密码
+          - 默认主题：Argon
+          - 内置：OpenClash + PassWall + TTYD + DDNS + WOL + 流量统计 + DiskMan
+          - 源码提交：$(cat source-revision.txt)
+          - 配置：config.effective-${{ env.TARGET_HINT }}.config
+          - 校验：同目录 sha256sums，写盘前先跑 sha256sum -c sha256sums
+
+          刷机：Etcher 写 U 盘 → N1 插 U 盘上电（HDMI 侧 USB 口）→ 进系统后执行
+          ./install-to-emmc.sh（或对应安装脚本）写入 eMMC，拔掉 U 盘重启即从 eMMC 启动。
+
+          旁路由用法：主路由 DHCP 下发的网关/DNS 改指 192.168.2.2，或在需要走代理的设备上手动指定网关。
+          注意：OpenClash 和 PassWall 都接管 dnsmasq 和防火墙，实际只启用一个，另一个保持停用。
+          EOF
+          gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "LEDE N1 $(date +%Y.%m.%d)" \
+            --notes-file "$RUNNER_TEMP/notes.md" ./*
