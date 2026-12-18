@@ -7,8 +7,9 @@
 #   - 想永久留下某个默认插件，也可以直接把它从本文件删掉。
 #
 # ---- 代理类（体积杀手）----
+# 注意：xray-core 不要关！luci-app-passwall 的 INCLUDE_Xray 默认是 y，会 select xray-core，
+# 这里要是把它 not set，kconfig 会冲突、PassWall 直接进不来。要省体积请从别处省。
 luci-app-ssr-plus
-xray-core
 luci-i18n-ssr-plus-zh-cn
 luci-app-openclash
 openclash
