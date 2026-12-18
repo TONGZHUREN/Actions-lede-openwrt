@@ -1,24 +1,23 @@
-# 歌华链 GHL-R-001 插件清单
-# 32MB flash，和 B70 一个量级：PassWall 能装，主题要谨慎
+# 歌华链 GHL-R-001 插件清单（MT7621AT / 512MB RAM / 32MB flash，镜像上限 32448k）
+#
+# 规则：
+#   1. 一行一个包名，不加 CONFIG_ 前缀；带 # 的行会被忽略；
+#   2. Actions 页面 dispatch 时 packages 输入框里填的包会跟这里合并；
+#   3. 上游 include/target.mk 默认塞的 ssr-plus / xray / vsftpd / vlmcsd / design 主题等，
+#      由 configs/gehua-disable.list 统一关掉；这里写了的包，就算在 disable 清单里也会装。
 
-# 主题
+# ---- 主题 ----
 luci-theme-argon
 luci-app-argon-config
 
-# 额外主题：32MB 下装 PassWall 后再加很容易 Image too big，想试就一次加一个
-#luci-theme-neobird
-#luci-theme-netgear
-#luci-theme-edge
+# ---- 工具 ----
+luci-app-ttyd
+luci-app-upnp
+luci-app-ddns
 
-# 代理前端：PassWall（要 OpenClash 就放开 feeds.conf.extra 里的 openclash 源）
-luci-compat
-#luci-app-openclash
+# ---- 多拨 / 代理 ----
+luci-app-mwan3
 luci-app-passwall
 
-luci-app-mwan3
-luci-app-ttyd
-luci-app-ddns
-luci-app-upnp
-luci-app-wol
-luci-app-statistics
-luci-app-diskman
+# luci-compat 是 PassWall 的界面依赖，不用手写，make defconfig 会自动带进来。
+# 需要 xray / geo 数据的话，PassWall 自己是按需下载的，不占 flash。
