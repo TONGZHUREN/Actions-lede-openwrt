@@ -330,7 +330,23 @@ jobs:
           刷机：Breed 控制台刷 sysupgrade.bin（这台只产出这一个镜像）。
           16MB 闪存放不下 PassWall / OpenClash，别硬塞。
           EOF
-          gh release create "$tag" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "LEDE K2P 精简版 $(date +%Y.%m.%d)" \
-            --notes-file "$RUNNER_TEMP/notes.md" ./*
+          # 建 release 走 REST API + 重试：失败时把响应体打出来，便于判断是权限不足还是别的原因
+          ok=""
+          for attempt in 1 2 3; do
+            if gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+                 -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
+                 -f name="LEDE K2P 精简版 $(date +%Y.%m.%d)" -F draft=false -F prerelease=false \
+                 -F body=@"$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/rel.json" 2> "$RUNNER_TEMP/rel.err"; then
+              ok=1
+              break
+            fi
+            echo "第 $attempt 次创建 Release 失败，响应："
+            cat "$RUNNER_TEMP/rel.err" || true
+            sleep 15
+          done
+          if [ -z "$ok" ]; then
+            echo "::error::创建 Release 连续失败，请看上面打印的响应体"
+            exit 1
+          fi
+          echo "release id=$(jq -r '.id' "$RUNNER_TEMP/rel.json") tag=$tag"
+          gh release upload "$tag" ./* --clobber

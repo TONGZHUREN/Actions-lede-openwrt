@@ -295,7 +295,23 @@ jobs:
           旁路由用法：主路由 DHCP 下发的网关/DNS 改指 192.168.2.2，或在需要走代理的设备上手动指定网关。
           注意：OpenClash 和 PassWall 都接管 dnsmasq 和防火墙，实际只启用一个，另一个保持停用。
           EOF
-          gh release create "$tag" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "LEDE N1 $(date +%Y.%m.%d)" \
-            --notes-file "$RUNNER_TEMP/notes.md" ./*
+          # 建 release 走 REST API + 重试：失败时把响应体打出来，便于判断是权限不足还是别的原因
+          ok=""
+          for attempt in 1 2 3; do
+            if gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+                 -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
+                 -f name="LEDE N1 $(date +%Y.%m.%d)" -F draft=false -F prerelease=false \
+                 -F body=@"$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/rel.json" 2> "$RUNNER_TEMP/rel.err"; then
+              ok=1
+              break
+            fi
+            echo "第 $attempt 次创建 Release 失败，响应："
+            cat "$RUNNER_TEMP/rel.err" || true
+            sleep 15
+          done
+          if [ -z "$ok" ]; then
+            echo "::error::创建 Release 连续失败，请看上面打印的响应体"
+            exit 1
+          fi
+          echo "release id=$(jq -r '.id' "$RUNNER_TEMP/rel.json") tag=$tag"
+          gh release upload "$tag" ./* --clobber
