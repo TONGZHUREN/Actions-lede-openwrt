@@ -1,0 +1,17 @@
+# N1 插件清单：旁路由用途，2GB RAM / 8GB eMMC，空间不是问题
+# 主路由（B70）负责拨号、DHCP、UPnP，这台只管代理和分流，所以不装 upnp / mwan3 / sqm
+
+# 主题
+luci-theme-argon
+luci-app-argon-config
+
+# 两个代理前端都要
+luci-compat
+luci-app-openclash
+luci-app-passwall
+
+luci-app-ttyd
+luci-app-ddns
+luci-app-wol
+luci-app-statistics
+luci-app-diskman
