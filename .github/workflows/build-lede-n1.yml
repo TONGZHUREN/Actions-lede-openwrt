@@ -297,9 +297,12 @@ jobs:
           EOF
           # 建 release 走 REST API + 重试：失败时把响应体打出来，便于判断是权限不足还是别的原因
           ok=""
+          # 注意：这里故意不传 target_commitish。实测凡是把 release/tag 指向「已不是分支 tip 的历史提交」
+          # 都会返回 403 Resource not accessible by integration；构建要跑几十分钟，期间只要有新提交，
+          # 构建用的提交就不是 tip 了。tag 落在 master tip 上，具体构建提交记在 notes 的 source-revision 里。
           for attempt in 1 2 3; do
             if gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
-                 -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
+                 -f tag_name="$tag" \
                  -f name="LEDE N1 $(date +%Y.%m.%d)" -F draft=false -F prerelease=false \
                  -F body=@"$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/rel.json" 2> "$RUNNER_TEMP/rel.err"; then
               ok=1
