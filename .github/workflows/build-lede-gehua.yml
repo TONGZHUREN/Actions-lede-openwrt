@@ -31,6 +31,7 @@ env:
   TARGET_HINT: gehua-ghl-r-001
   CONFIG_FILE: configs/gehua.config
   PKG_FILE: configs/gehua-packages.list
+  DISABLE_FILE: configs/gehua-disable.list
   DIY_SCRIPT: diy-gehua.sh
 
 jobs:
@@ -160,6 +161,29 @@ jobs:
         run: |
           set -euo pipefail
           make defconfig
+          # 和 K2P 同一套机制：关掉上游 DEFAULT_PACKAGES.router 默认塞的插件。
+          # 清单在 configs/gehua-disable.list，自己可改；进了请求清单的包不会被关。
+          if [ -f "$DISABLE_FILE" ]; then
+            echo "使用 $DISABLE_FILE 清理上游默认插件"
+            grep -v '^[[:space:]]*#' "$DISABLE_FILE" | tr -d ' \t\r' | sed '/^$/d' | sort -u > /tmp/disable.txt
+          else
+            echo "未找到 $DISABLE_FILE，使用内置清理清单"
+            printf '%s\n' luci-app-ssr-plus xray-core luci-i18n-ssr-plus-zh-cn \
+              luci-app-openclash openclash luci-app-vsftpd vsftpd luci-app-vlmcsd vlmcsd \
+              luci-app-filetransfer luci-app-nlbwmon luci-app-accesscontrol luci-app-turboacc \
+              luci-app-arpbind luci-app-autoreboot luci-theme-design luci-app-design-config > /tmp/disable.txt
+          fi
+          while read -r p; do
+            [ -z "$p" ] && continue
+            if grep -qxF "$p" /tmp/requested.txt; then
+              echo "  ! $p 在你的请求清单里，保留"
+              continue
+            fi
+            sed -i "/^CONFIG_PACKAGE_${p}=/d" .config
+            echo "# CONFIG_PACKAGE_${p} is not set" >> .config
+          done < /tmp/disable.txt
+          make defconfig
+          echo "已按 $DISABLE_FILE 关掉上游默认插件"
           cp .config "config.effective-${{ env.TARGET_HINT }}.config"
           missing=""
           while read -r pkg; do
@@ -221,12 +245,29 @@ jobs:
           (cd firmware && sha256sum ./* > ../sha256sums)
           mv sha256sums firmware/
           ls -lh firmware
+          bin=$(find firmware -name '*sysupgrade.bin' -print -quit || true)
+          if [ -z "$bin" ]; then
+            echo "::error::没有生成 sysupgrade.bin —— 镜像超出 32448k 上限，被 check-size 拦下了。往上翻 'Image file ... is too big' 看实际体积，再从 configs/gehua-disable.list 多关几个包、或从 configs/gehua-packages.list 去掉一两个重跑。"
+            exit 1
+          fi
+          size=$(stat -c%s "$bin")
+          echo "sysupgrade.bin = $size 字节，上限 33226752 字节（32448k）"
+          if [ "$size" -gt 33226752 ]; then
+            echo "::error::sysupgrade.bin 超过歌华链 flash 上限，刷不进去"
+            exit 1
+          fi
           {
             echo "### 固件"
             echo '```'
             ls -1 *.bin *.itb *.img.gz 2>/dev/null || true
             echo '```'
             echo "歌华链刷机：这台只产出 sysupgrade.bin（ramips 默认无 factory.bin），Breed 里直接刷它；已刷过本固件的走 LuCI 升级同一个文件。"
+            echo ""
+            echo "本次自己选的插件："
+            echo '```'
+            cat /tmp/requested.txt 2>/dev/null || echo "(没有额外插件)"
+            echo '```'
+            echo "已按 configs/gehua-disable.list 关掉上游默认插件；要留哪个，从那文件里删掉再把包名写进 configs/gehua-packages.list。"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload firmware

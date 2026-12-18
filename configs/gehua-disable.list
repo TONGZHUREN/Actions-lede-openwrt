@@ -1,0 +1,30 @@
+# 歌华链 GHL-R-001 基线清理清单：上游 include/target.mk 的 DEFAULT_PACKAGES.router
+# 会默认塞进来的插件，这里统一关掉（32MB flash 也经不起 xray 那十几 MB）。
+#
+# 规则和 K2P 一样：
+#   - 想装哪个，就把包名写进 configs/gehua-packages.list（或 dispatch 时填 packages），
+#     只要进了请求清单，就算这里列着也不会被关；
+#   - 想永久留下某个默认插件，也可以直接把它从本文件删掉。
+#
+# ---- 代理类（体积杀手）----
+luci-app-ssr-plus
+xray-core
+luci-i18n-ssr-plus-zh-cn
+luci-app-openclash
+openclash
+
+# ---- 文件与网络服务（PassWall 之外不需要的）----
+luci-app-vsftpd
+vsftpd
+luci-app-vlmcsd
+vlmcsd
+luci-app-filetransfer
+luci-app-nlbwmon
+luci-app-accesscontrol
+
+# ---- 界面增强 / 小工具 ----
+luci-app-turboacc
+luci-app-arpbind
+luci-app-autoreboot
+luci-theme-design
+luci-app-design-config
