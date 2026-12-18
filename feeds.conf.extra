@@ -1,0 +1,14 @@
+# 第三方源。编译时会被插到 feeds.conf.default 最前面，同名包以这里为准。
+# 注意：换行续写（\）不要用在 src-git 行里，一条源一行。
+
+# OpenClash（提供 luci-app-openclash）——已停用，去掉下一行的 # 即可恢复
+#src-git openclash https://github.com/vernesong/OpenClash.git;master
+
+# PassWall（luci-app-passwall 需要这两个源，缺一个都编不过）
+src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main
+src-git passwall_luci https://github.com/Openwrt-Passwall/openwrt-passwall.git;main
+
+# 备选：如果上面某个 luci 应用跟新版 LuCI 接口不兼容、编译报错，
+# 注释掉对应源，改用社区整合源（同名包会覆盖）：
+#src-git kenzok8 https://github.com/kenzok8/openwrt-packages.git;main
+#src-git small https://github.com/kenzok8/small.git;main
