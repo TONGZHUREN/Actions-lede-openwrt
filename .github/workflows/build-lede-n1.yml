@@ -15,7 +15,7 @@ on:
         type: boolean
         default: true
   schedule:
-    - cron: "0 23 * * 6"   # UTC 周六 23:00 = 北京时间 周日 07:00
+    - cron: "10 23 * * 6"   # UTC 周六 23:10 = 北京时间 周日 07:10
 
 permissions:
   contents: read
