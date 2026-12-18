@@ -1,0 +1,31 @@
+name: probe-perm
+
+# 临时诊断：验证「workflow 顶层 contents: read + job 级 contents: write」这种写法
+# 到底能不能创建 Release。用完即删。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: probe token permissions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          echo "--- repo.permissions for this token ---"
+          gh api "repos/$GITHUB_REPOSITORY" --jq '.permissions' || true
+          tag="probe-perm-$(date +%s)"
+          echo "--- try create release $tag (draft) ---"
+          if gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+               --title "probe" --notes "probe" --draft; then
+            echo "CREATE_OK"
+          else
+            echo "CREATE_FAIL"
+          fi
