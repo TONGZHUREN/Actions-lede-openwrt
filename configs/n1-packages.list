@@ -18,6 +18,6 @@ luci-app-passwall
 
 luci-app-ttyd
 luci-app-ddns
-luci-app-wol
+#luci-app-wol       # 网络唤醒，去掉了
 luci-app-statistics
-luci-app-diskman
+#luci-app-diskman   # 磁盘管理，去掉了
