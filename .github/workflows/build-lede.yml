@@ -1,0 +1,253 @@
+name: Build LEDE (HiWiFi B70)
+
+# 手动触发（可勾选插件），或每周六凌晨 2 点（北京时间）自动编译
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "本次额外插件，逗号或空格分隔，如：luci-app-openclash,luci-app-passwall"
+        type: string
+        required: false
+        default: ""
+      make_release:
+        description: "编译完成后发布 Release"
+        type: boolean
+        default: true
+  schedule:
+    - cron: "0 18 * * 5"   # UTC 周五 18:00 = 北京周六 02:00
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lede-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TARGET_HINT: hiwifi-hc5962      # 只影响产物命名
+  CONFIG_FILE: configs/lede.config
+  PKG_FILE: configs/packages.list
+
+jobs:
+  build:
+    name: Compile HiWiFi B70 firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350        # 硬上限 6 小时，留余量
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0          # scripts/getver.sh 要数提交数
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler \
+            fastjar file flex g++-multilib gawk gcc-multilib gettext genisoimage \
+            git gperf help2man intltool jq libc6-dev-i386 libelf-dev libfuse-dev \
+            libglib2.0-dev libgmp-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses-dev libnsl-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool llvm ninja-build p7zip-full patch pkgconf python3 python3-dev \
+            python3-pyelftools python3-setuptools qemu-utils rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs unzip wget xmlto xxd \
+            xz-utils zlib1g-dev zstd
+          sudo apt-get clean
+
+      - name: Prepare feeds
+        run: |
+          # 需要第三方插件源就把 src-git 行写进 feeds.conf.extra
+          if [ -f feeds.conf.extra ]; then
+            cat feeds.conf.extra >> feeds.conf.default
+          fi
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Load device config
+        run: |
+          if [ -f "$CONFIG_FILE" ]; then
+            echo "使用 $CONFIG_FILE"
+            cp "$CONFIG_FILE" .config
+          else
+            echo "未找到 $CONFIG_FILE，使用内置 HiWiFi HC5962 (B70) 配置"
+            cat > .config <<'EOF'
+          CONFIG_TARGET_ramips=y
+          CONFIG_TARGET_ramips_mt7621=y
+          CONFIG_TARGET_ramips_mt7621_DEVICE_hiwifi_hc5962=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_TARGET_ROOTFS_TARGZ=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_LUCI_LANG_zh_Hans=y
+          EOF
+          fi
+
+      - name: Apply package selection
+        env:
+          EXTRA_PACKAGES: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          # 三个来源合并：configs/packages.list + 页面输入的插件
+          {
+            if [ -f "$PKG_FILE" ]; then sed -e 's/#.*//' "$PKG_FILE"; fi
+            printf '%s\n' "$EXTRA_PACKAGES" | tr ',;' '\n\n'
+          } | tr -d ' \t\r' | sed -E -e 's/=(y|m)$//' -e '/^$/d' | sort -u > /tmp/requested.txt
+
+          echo "本次请求的插件："
+          cat /tmp/requested.txt || true
+          while read -r pkg; do
+            [ -z "$pkg" ] && continue
+            case "$pkg" in
+              CONFIG_*) echo "$pkg=y" >> .config ;;   # 允许直接写完整开关
+              *)        echo "CONFIG_PACKAGE_${pkg}=y" >> .config ;;
+            esac
+          done < /tmp/requested.txt
+
+      - name: Finalize config
+        run: |
+          set -euo pipefail
+          make defconfig
+          cp .config "config.effective-${{ env.TARGET_HINT }}.config"
+          # 检查请求的插件是否真的进了配置（不存在或不满足依赖的会被 defconfig 丢掉）
+          missing=""
+          while read -r pkg; do
+            [ -z "$pkg" ] && continue
+            if [[ "$pkg" == CONFIG_* ]]; then key="$pkg"; else key="CONFIG_PACKAGE_$pkg"; fi
+            if grep -qxF "${key}=y" .config || grep -qxF "${key}=m" .config; then
+              echo "  ✓ ${key}=y"
+            else
+              echo "  ✗ ${key} 未生效"
+              missing="$missing $key"
+            fi
+          done < /tmp/requested.txt
+          if [ -n "$missing" ]; then
+            {
+              echo "### 以下插件未进入配置"
+              echo "多半是当前 feed 里没有这个包，或依赖不满足："
+              echo '```'
+              echo "$missing" | tr ' ' '\n' | sed '/^$/d'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: DIY script
+        run: |
+          # 改默认 IP、主机名、预置文件等个性化操作放 diy.sh
+          if [ -f diy.sh ]; then bash diy.sh; fi
+
+      - name: Cache downloads
+        uses: actions/cache@v6
+        with:
+          path: dl
+          key: lede-dl-${{ env.TARGET_HINT }}-${{ github.run_id }}
+          restore-keys: |
+            lede-dl-${{ env.TARGET_HINT }}-
+
+      - name: Download sources
+        env:
+          CURL_OPTIONS: --speed-limit 1024 --speed-time 60
+        run: |
+          # 顶层 download 只返回最后一个 target 的状态，逐段跑并失败重试一次
+          for goal in tools/flock/compile tools/download toolchain/download package/download target/download; do
+            make -j"$(nproc)" "$goal" || make -j1 V=s "$goal"
+          done
+
+      - name: Build firmware
+        run: |
+          make -j"$(( $(nproc) * 2 + 2 ))" || make -j1 V=s
+
+      - name: Verify and collect images
+        run: |
+          set -euo pipefail
+          images=$(dirname "$(find bin/targets -name profiles.json -print -quit)")
+          echo "images dir: $images"
+          (cd "$images" && sha256sum -c sha256sums)
+          mkdir -p firmware
+          cp "$images"/profiles.json "$images"/config.buildinfo "$images"/feeds.buildinfo \
+             "$images"/version.buildinfo firmware/ 2>/dev/null || true
+          find "$images" -maxdepth 1 -type f \
+            \( -name '*.bin' -o -name '*.itb' -o -name '*.img.gz' -o -name '*.tar.gz' \
+               -o -name '*.manifest' -o -name '*.ubi' -o -name '*.trx' \) \
+            -exec cp {} firmware/ \;
+          git rev-parse HEAD > firmware/source-revision.txt
+          cp "config.effective-${{ env.TARGET_HINT }}.config" firmware/
+          # 在自己目录外生成校验单，避免把 sha256sums 本身算进去
+          (cd firmware && sha256sum ./* > ../sha256sums)
+          mv sha256sums firmware/
+          ls -lh firmware
+          {
+            echo "### 固件"
+            echo '```'
+            ls -1 *.bin *.itb *.img.gz 2>/dev/null || true
+            echo '```'
+            echo "B70 刷机：Breed 里刷 factory.bin 做整机替换，已刷过本固件的走 LuCI 升级 sysupgrade.bin。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: lede-${{ env.TARGET_HINT }}-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-${{ github.run_number }}.${{ github.run_attempt }}
+          path: |
+            .config
+            logs/
+            bin/targets/**/*.log
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  release:
+    name: Publish release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.make_release || github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: lede-${{ env.TARGET_HINT }}-${{ github.run_number }}
+          path: firmware
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TZ: Asia/Shanghai
+        run: |
+          set -euo pipefail
+          cd firmware
+          sha256sum -c sha256sums
+          tag="lede-${{ env.TARGET_HINT }}-$(date +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          HiWiFi B70 (HC5962) 固件，ramips/mt7621，squashfs。
+
+          - 源码提交：$(cat source-revision.txt)
+          - 配置：config.effective-${{ env.TARGET_HINT }}.config
+          - 校验：同目录 sha256sums，刷机前先跑 sha256sum -c sha256sums
+
+          刷机：Breed 控制台刷 factory.bin；已在用本固件的，LuCI 里升级 sysupgrade.bin。
+          注意：B70 是 NAND 机型，别刷成 16M SPI 版本（除非你改过硬件）。
+          EOF
+          gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "LEDE B70 $(date +%Y.%m.%d)" \
+            --notes-file "$RUNNER_TEMP/notes.md" ./*
