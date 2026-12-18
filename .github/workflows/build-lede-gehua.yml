@@ -14,7 +14,7 @@ on:
         type: boolean
         default: true
   schedule:
-    - cron: "0 18 * * 5"   # UTC 周五 18:00 = 北京周六 02:00
+    - cron: "0 23 * * 6"   # UTC 周六 23:00 = 北京时间 周日 07:00
 
 permissions:
   contents: read
