@@ -307,6 +307,9 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          # 不设 GH_REPO 的话，gh release upload 会去找 git remote，release job 没 checkout 就会报
+          # "fatal: not a git repository"
+          GH_REPO: ${{ github.repository }}
           TZ: Asia/Shanghai
         run: |
           set -euo pipefail
@@ -350,4 +353,4 @@ jobs:
             exit 1
           fi
           echo "release id=$(jq -r '.id' "$RUNNER_TEMP/rel.json") tag=$tag"
-          gh release upload "$tag" ./* --clobber
+          gh release upload "$tag" ./* --clobber --repo "$GITHUB_REPOSITORY"
