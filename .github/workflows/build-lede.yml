@@ -69,11 +69,22 @@ jobs:
 
       - name: Prepare feeds
         run: |
-          # 需要第三方插件源就把 src-git 行写进 feeds.conf.extra
+          set -euo pipefail
+          # feeds.conf.extra 会插到 feeds.conf.default 最前面：第三方源里的同名包优先，
+          # passwall 必须这样，否则会用到基础 packages 源里的旧版 xray-core 等
           if [ -f feeds.conf.extra ]; then
-            cat feeds.conf.extra >> feeds.conf.default
+            { cat feeds.conf.extra; cat feeds.conf.default; } > /tmp/feeds.merged
+            mv /tmp/feeds.merged feeds.conf.default
+            echo "已合并 feeds.conf.extra:"
+            cat feeds.conf.extra
           fi
           ./scripts/feeds update -a
+          # passwall 官方要求先删掉基础源里的核心库和旧 LuCI 版本，避免抢包
+          if [ -f feeds.conf.extra ] && grep -q passwall feeds.conf.extra; then
+            stale="xray-core v2ray-geodata sing-box chinadns-ng dns2socks hysteria ipt2socks microsocks naiveproxy shadowsocks-rust shadowsocksr-libev simple-obfs tcping v2ray-plugin xray-plugin geoview shadow-tls smartdns"
+            for pkg in $stale; do rm -rf "feeds/packages/net/$pkg"; done
+            rm -rf feeds/luci/applications/luci-app-passwall
+          fi
           ./scripts/feeds install -a
 
       - name: Load device config
@@ -115,6 +126,11 @@ jobs:
             esac
           done < /tmp/requested.txt
 
+      - name: DIY script
+        run: |
+          # 改默认 IP、WiFi 名称、默认主题等，必须在 make defconfig 之前
+          if [ -f diy.sh ]; then bash diy.sh; else echo "没有 diy.sh，跳过"; fi
+
       - name: Finalize config
         run: |
           set -euo pipefail
@@ -141,11 +157,6 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-
-      - name: DIY script
-        run: |
-          # 改默认 IP、主机名、预置文件等个性化操作放 diy.sh
-          if [ -f diy.sh ]; then bash diy.sh; fi
 
       - name: Cache downloads
         uses: actions/cache@v6
@@ -240,6 +251,9 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           HiWiFi B70 (HC5962) 固件，ramips/mt7621，squashfs。
 
+          - 默认地址：http://192.168.2.1（电脑需在 192.168.2.x 网段）
+          - 默认 WiFi：PCDN，无密码（首次登录后请自行设置加密）
+          - 默认主题：Argon
           - 源码提交：$(cat source-revision.txt)
           - 配置：config.effective-${{ env.TARGET_HINT }}.config
           - 校验：同目录 sha256sums，刷机前先跑 sha256sum -c sha256sums
