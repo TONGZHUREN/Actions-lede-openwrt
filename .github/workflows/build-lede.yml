@@ -31,6 +31,7 @@ env:
   TARGET_HINT: hiwifi-hc5962      # 只影响产物命名
   CONFIG_FILE: configs/lede.config
   PKG_FILE: configs/packages.list
+  DISABLE_FILE: configs/b70-disable.list
   DIY_SCRIPT: diy.sh
 
 jobs:
@@ -165,24 +166,39 @@ jobs:
         run: |
           set -euo pipefail
           make defconfig
-          # 不用但可能被别的包/feed 默认值带进来的服务，明确关掉：
-          # FTP 服务器、KMS 激活服务器、网络唤醒、OpenClash（只留 PassWall）
-          for p in luci-app-vsftpd vsftpd luci-app-vlmcsd vlmcsd luci-app-wol wol etherwake \
-                   luci-app-openclash openclash; do
+          # 关掉上游 DEFAULT_PACKAGES.router 默认塞的插件，清单在 configs/b70-disable.list
+          # 规则：进了请求清单的包不会被关（所以想要哪个，写进 configs/packages.list 即可）
+          if [ -f "$DISABLE_FILE" ]; then
+            echo "使用 $DISABLE_FILE 清理上游默认插件"
+            grep -v '^[[:space:]]*#' "$DISABLE_FILE" | sed 's/[[:space:]]*#.*//' | tr -d ' \t\r' \
+              | sed '/^$/d' | sort -u > /tmp/disable.txt
+          else
+            echo "未找到 $DISABLE_FILE，使用内置清理清单"
+            printf '%s\n' luci-app-ssr-plus luci-i18n-ssr-plus-zh-cn luci-app-vsftpd vsftpd \
+              luci-app-vlmcsd vlmcsd luci-app-wol wol etherwake luci-app-filetransfer \
+              luci-app-nlbwmon luci-app-accesscontrol luci-app-turboacc luci-app-arpbind \
+              luci-app-autoreboot luci-theme-design luci-app-design-config > /tmp/disable.txt
+          fi
+          while read -r p; do
+            [ -z "$p" ] && continue
+            if grep -qxF "$p" /tmp/requested.txt; then
+              echo "  ! $p 在你的请求清单里，保留"
+              continue
+            fi
             sed -i "/^CONFIG_PACKAGE_${p}=/d" .config
             echo "# CONFIG_PACKAGE_${p} is not set" >> .config
-          done
+          done < /tmp/disable.txt
           make defconfig
-          echo "已禁用：FTP 服务器 / KMS 服务器 / 网络唤醒 / OpenClash"
-          for p in luci-app-vsftpd luci-app-vlmcsd luci-app-wol luci-app-openclash; do
+          echo "已按 $DISABLE_FILE 关掉上游默认插件"
+          for p in luci-app-ssr-plus luci-app-vsftpd luci-app-vlmcsd luci-app-wol; do
             if grep -qxF "CONFIG_PACKAGE_${p}=y" .config; then
               echo "  ✗ ${p} 仍然被启用，检查是否有别的包在依赖它"
             else
               echo "  ✓ ${p} 已关闭"
             fi
           done
-          # 主题：argon 必须在，且 PassWall 保留
-          for must in luci-theme-argon luci-app-passwall; do
+          # 关键项必须在：主题 argon、两个代理前端
+          for must in luci-theme-argon luci-app-passwall luci-app-openclash; do
             if grep -qxF "CONFIG_PACKAGE_${must}=y" .config; then
               echo "  ✓ ${must} 已启用"
             else
@@ -252,12 +268,28 @@ jobs:
           (cd firmware && sha256sum ./* > ../sha256sums)
           mv sha256sums firmware/
           ls -lh firmware
+          bin=$(find firmware -name '*sysupgrade.bin' -print -quit || true)
+          if [ -z "$bin" ]; then
+            echo "::error::没有生成 sysupgrade.bin —— 镜像超出 32768k 上限，被 check-size 拦下了。往上翻 'Image file ... is too big' 看实际体积，再从 configs/b70-disable.list 多关几个包、或从 configs/packages.list 去掉一两个重跑。"
+            exit 1
+          fi
+          size=$(stat -c%s "$bin")
+          echo "sysupgrade.bin = $size 字节，上限 33554432 字节（32768k）"
+          if [ "$size" -gt 33554432 ]; then
+            echo "::error::sysupgrade.bin 超过 B70 的 32768k 上限，刷不进去"
+            exit 1
+          fi
           {
             echo "### 固件"
             echo '```'
             ls -1 *.bin *.itb *.img.gz 2>/dev/null || true
             echo '```'
             echo "B70 刷机：Breed 里刷 factory.bin 做整机替换，已刷过本固件的走 LuCI 升级 sysupgrade.bin。"
+            echo ""
+            echo "本次自己选的插件："
+            echo '```'
+            cat /tmp/requested.txt 2>/dev/null || echo "(没有额外插件)"
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload firmware
@@ -308,6 +340,9 @@ jobs:
           - 默认地址：http://192.168.2.1（电脑需在 192.168.2.x 网段）
           - 默认 WiFi：lede，无密码（首次登录后请自行设置加密）
           - 默认主题：Argon
+          - 代理前端：PassWall + OpenClash（OpenClash 的 clash/mihomo 核心未打包，
+            首次使用请在 LuCI → OpenClash → 版本更新 里在线下载核心，落盘到 /etc/openclash/core）
+          - PassWall 与 OpenClash 请勿同时开启，二者都会改 iptables 和 DNS 规则
           - 源码提交：$(cat source-revision.txt)
           - 配置：config.effective-${{ env.TARGET_HINT }}.config
           - 校验：同目录 sha256sums，刷机前先跑 sha256sum -c sha256sums
