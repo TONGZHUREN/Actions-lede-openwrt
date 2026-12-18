@@ -1,0 +1,10 @@
+# 一行一个包名，不带 CONFIG_PACKAGE_ 前缀，以 # 开头是注释
+# 改完提交，每次编译都会自动带上；也可以只在这里留空，改在 Actions 页面里临时勾
+luci-app-ttyd
+luci-app-samba4
+luci-app-ddns
+luci-app-upnp
+luci-app-wol
+luci-app-sqm
+luci-app-statistics
+luci-app-diskman
