@@ -18,13 +18,13 @@ else
   exit 1
 fi
 
-echo "==> 默认 WiFi 名称改为 PCDN-N1"
+echo "==> 默认 WiFi 名称改为 lede"
 wifi_changed=0
 for f in package/kernel/mac80211/files/lib/wifi/mac80211.sh \
          package/network/config/wifi-scripts/files/lib/wifi/mac80211.sh; do
   [ -f "$f" ] || continue
-  sed -i -E 's/\|\|[[:space:]]*ssid="(LEDE|OpenWrt)"/|| ssid="PCDN-N1"/' "$f"
-  sed -i -E "s/(\.ssid=)'(LEDE|OpenWrt)'/\1'PCDN-N1'/g" "$f"
+  sed -i -E 's/\|\|[[:space:]]*ssid="(LEDE|OpenWrt)"/|| ssid="lede"/' "$f"
+  sed -i -E "s/(\.ssid=)'(LEDE|OpenWrt)'/\1'lede'/g" "$f"
   wifi_changed=1
   echo "    处理 $f"
 done
@@ -33,22 +33,39 @@ if [ "$wifi_changed" = 0 ]; then
 fi
 
 echo "==> 默认主题设为 Argon"
-theme_dir="$(find feeds -maxdepth 4 -type d -name luci-theme-argon 2>/dev/null | head -n1 || true)"
-if [ -n "$theme_dir" ]; then
-  echo "    找到主题：$theme_dir"
-  if [ -f feeds/luci/collections/luci/Makefile ]; then
-    sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile
+theme_dir="$(find feeds package -maxdepth 4 -type d -name luci-theme-argon 2>/dev/null | head -n1 || true)"
+if [ -z "$theme_dir" ]; then
+  echo "错误：没找到 luci-theme-argon 目录，确认 packages.list 里有这个包且 feeds 已安装"
+  exit 1
+fi
+echo "    找到主题：$theme_dir"
+
+# 1) 把默认值直接写进 luci-base 的出厂配置，比首次启动脚本更早、更可靠
+luci_cfg="feeds/luci/modules/luci-base/root/etc/config/luci"
+if [ ! -f "$luci_cfg" ]; then
+  luci_cfg="$(grep -rl 'luci-static/bootstrap' feeds/luci/modules/luci-base/root/etc/config/ 2>/dev/null | head -n1 || true)"
+fi
+if [ -n "$luci_cfg" ] && [ -f "$luci_cfg" ]; then
+  sed -i 's|/luci-static/bootstrap|/luci-static/argon|g' "$luci_cfg"
+  if grep -q '/luci-static/argon' "$luci_cfg"; then
+    echo "    出厂配置已指向 argon：$luci_cfg"
+  else
+    echo "错误：$luci_cfg 里没有 luci-static/bootstrap，上游写法变了"
+    exit 1
   fi
-  mkdir -p files/etc/uci-defaults
-  cat > files/etc/uci-defaults/99-default-theme <<'EOF'
+else
+  echo "    警告：没找到 luci-base 的出厂 luci 配置，只能靠首次启动脚本兜底"
+fi
+
+# 2) 首次启动再强制一次
+mkdir -p files/etc/uci-defaults
+cat > files/etc/uci-defaults/99-default-theme <<'EOF'
 uci -q set luci.main.mediaurlbase='/luci-static/argon'
 uci -q commit luci
 exit 0
 EOF
-  chmod +x files/etc/uci-defaults/99-default-theme
-else
-  echo "警告：feeds 里没有 luci-theme-argon，跳过默认主题设置"
-fi
+chmod +x files/etc/uci-defaults/99-default-theme
+echo "    bootstrap 保留为兜底主题"
 
 echo "==> 写入旁路由开机配置"
 mkdir -p files/etc/uci-defaults
