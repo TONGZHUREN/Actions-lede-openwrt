@@ -1,0 +1,35 @@
+# K2P 基线清理清单：这些是上游 include/target.mk 的 DEFAULT_PACKAGES.router
+# 自动塞进来的插件，K2P 只有 16MB flash，默认全部关掉。
+#
+# 想留哪个：把那一行删掉（或注释掉），再到 configs/k2p-packages.list 里加回去。
+# 反过来说，只要某个包出现在本次请求清单（k2p-packages.list 或 Actions 页面填的
+# packages 输入框）里，这里就算写了也不会被关——以你的选择为准。
+#
+# ---- 代理类（体积杀手，xray-core 单个就十几 MB）----
+luci-app-ssr-plus
+xray-core
+luci-i18n-ssr-plus-zh-cn
+luci-app-openclash
+openclash
+luci-app-passwall
+
+# ---- 文件与网络服务 ----
+luci-app-vsftpd
+vsftpd
+luci-app-vlmcsd
+vlmcsd
+luci-app-wol
+wol
+etherwake
+luci-app-filetransfer
+luci-app-nlbwmon
+luci-app-accesscontrol
+
+# ---- 界面增强 / 小工具 ----
+luci-app-turboacc
+luci-app-arpbind
+luci-app-autoreboot
+luci-app-ddns
+luci-app-upnp
+luci-theme-design
+luci-app-design-config

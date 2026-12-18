@@ -1,16 +1,30 @@
-# K2P 最精简版：16MB 闪存 / 15744k 上限，只留界面和主题
-# 想要别的插件就往下加，加完先估算体积，超了构建会在 check-size 阶段报 Image too big
+# 斐讯 K2P —— 装什么由你决定，这个文件就是唯一的「要装清单」
+#
+# 规则：
+#   1. 一行一个包名，不加 CONFIG_ 前缀，写 luci-app-xxx 就行；
+#   2. 带 # 的行会被忽略，想留备选就注释掉；
+#   3. Actions 页面 dispatch 时 packages 输入框里填的包会跟这里合并；
+#   4. 上游 include/target.mk 默认会塞 ssr-plus / xray-core / vlmcsd / vsftpd / turboacc 等一堆东西，
+#      它们由 configs/k2p-disable.list 统一关掉；但这里写了某个包，就算它也在 disable 清单里，
+#      也会照样装 —— 以这个文件（和页面输入）为准。
+#
+# 体积参考（16MB flash，15744k = 16121856 字节上限，squashfs 压缩后）：
+#   luci 基础（luci-light + mod-admin-full + firewall + proto）+ argon ≈ 6~8 MB
+#   luci-app-ttyd       +0.1 MB   luci-app-ddns       +0.3 MB
+#   luci-app-upnp       +0.1 MB   luci-app-wol        +0.05 MB
+#   luci-app-mwan3      +0.4 MB   luci-app-diskman    +0.3 MB
+#   luci-app-sqm        +0.2 MB   luci-app-statistics +1 MB（含 collectd 依赖）
+#   luci-app-openclash  装不下    luci-app-passwall   装不下（xray/geo 数据太大）
 
-# 唯一的插件：主题。默认主题要用它，否则 diy-k2p.sh 里把默认值指过去会没样式
+# 默认主题，diy-k2p.sh 会把 LuCI 默认指向它，别删
 luci-theme-argon
 
-# 下面这些在有空间的前提下可以考虑，现在都不装：
+# ↓↓↓ 按需取消注释 ↓↓↓
 #luci-app-ttyd
 #luci-app-ddns
 #luci-app-upnp
 #luci-app-wol
 #luci-app-mwan3
 #luci-app-diskman
+#luci-app-sqm
 #luci-app-statistics
-#luci-app-passwall        # 装不下，别试
-#luci-app-openclash       # 同上

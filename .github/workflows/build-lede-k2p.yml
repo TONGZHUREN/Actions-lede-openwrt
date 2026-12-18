@@ -32,6 +32,7 @@ env:
   TARGET_HINT: phicomm-k2p
   CONFIG_FILE: configs/k2p.config
   PKG_FILE: configs/k2p-packages.list
+  DISABLE_FILE: configs/k2p-disable.list
   DIY_SCRIPT: diy-k2p.sh
 
 jobs:
@@ -152,14 +153,33 @@ jobs:
         run: |
           set -euo pipefail
           make defconfig
-          # 精简版：把不该出现的东西一律关掉（16MB 经不起折腾）
-          for p in luci-app-vsftpd vsftpd luci-app-vlmcsd vlmcsd luci-app-wol wol etherwake \
-                   luci-app-openclash openclash luci-app-passwall; do
+          # 基线清理：上游 include/target.mk 的 DEFAULT_PACKAGES.router 会默认塞一批插件
+          # （ssr-plus + xray 等，单个就十几 MB）。清单在 configs/k2p-disable.list，自己可改。
+          # 规则：只要某个包出现在本次请求清单里（k2p-packages.list 或页面 packages 输入），
+          # 就算在 disable 清单里也保留 —— 装什么完全由你决定。
+          if [ -f "$DISABLE_FILE" ]; then
+            echo "使用 $DISABLE_FILE 清理上游默认插件"
+            grep -v '^[[:space:]]*#' "$DISABLE_FILE" | tr -d ' \t\r' | sed '/^$/d' | sort -u > /tmp/disable.txt
+          else
+            echo "未找到 $DISABLE_FILE，使用内置清理清单"
+            printf '%s\n' luci-app-ssr-plus xray-core luci-i18n-ssr-plus-zh-cn \
+              luci-app-openclash openclash luci-app-passwall \
+              luci-app-vsftpd vsftpd luci-app-vlmcsd vlmcsd luci-app-wol wol etherwake \
+              luci-app-filetransfer luci-app-nlbwmon luci-app-accesscontrol luci-app-turboacc \
+              luci-app-arpbind luci-app-autoreboot luci-app-ddns luci-app-upnp \
+              luci-theme-design luci-app-design-config > /tmp/disable.txt
+          fi
+          while read -r p; do
+            [ -z "$p" ] && continue
+            if grep -qxF "$p" /tmp/requested.txt; then
+              echo "  ! $p 在你的请求清单里，保留"
+              continue
+            fi
             sed -i "/^CONFIG_PACKAGE_${p}=/d" .config
             echo "# CONFIG_PACKAGE_${p} is not set" >> .config
-          done
+          done < /tmp/disable.txt
           make defconfig
-          echo "已禁用：FTP / KMS / 网络唤醒 / OpenClash / PassWall"
+          echo "已按 $DISABLE_FILE 关掉上游默认插件"
           for must in luci-theme-argon luci-base; do
             if grep -qxF "CONFIG_PACKAGE_${must}=y" .config; then
               echo "  ✓ ${must} 已启用"
@@ -227,20 +247,29 @@ jobs:
           (cd firmware && sha256sum ./* > ../sha256sums)
           mv sha256sums firmware/
           ls -lh firmware
-          bin=$(find firmware -name 'sysupgrade.bin' -print -quit || true)
-          if [ -n "$bin" ]; then
-            size=$(stat -c%s "$bin")
-            echo "sysupgrade.bin = $size 字节，上限 16121856 字节（15744k）"
-            if [ "$size" -gt 16121856 ]; then
-              echo "警告：超过 K2P 的 flash 上限，刷不进去"
-            fi
+          bin=$(find firmware -name '*sysupgrade.bin' -print -quit || true)
+          if [ -z "$bin" ]; then
+            echo "::error::没有生成 sysupgrade.bin —— 镜像超出 15744k 上限，被 check-size 拦下了。往上翻 'Image file ... is too big' 那行看实际体积，再从 configs/k2p-disable.list 多关掉几个包重跑。"
+            exit 1
+          fi
+          size=$(stat -c%s "$bin")
+          echo "sysupgrade.bin = $size 字节，上限 16121856 字节（15744k）"
+          if [ "$size" -gt 16121856 ]; then
+            echo "::error::sysupgrade.bin 超过 K2P flash 上限，刷不进去"
+            exit 1
           fi
           {
             echo "### 固件"
             echo '```'
             ls -1 *.bin *.itb 2>/dev/null || true
             echo '```'
-            echo "K2P 精简版：只有 LuCI 中文 + Argon，没有代理。"
+            echo "K2P（16MB flash / 15744k 上限）"
+            echo ""
+            echo "本次自己选的插件："
+            echo '```'
+            cat /tmp/requested.txt 2>/dev/null || echo "(没有额外插件)"
+            echo '```'
+            echo "已按 configs/k2p-disable.list 关掉上游默认插件；要留哪个，从那文件里删掉再把包名写进 configs/k2p-packages.list。"
             echo "刷机：Breed 里刷 sysupgrade.bin（这台没有 factory.bin）。"
           } >> "$GITHUB_STEP_SUMMARY"
 
