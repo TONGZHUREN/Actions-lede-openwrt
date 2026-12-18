@@ -31,6 +31,7 @@ env:
   TARGET_HINT: hiwifi-hc5962      # 只影响产物命名
   CONFIG_FILE: configs/lede.config
   PKG_FILE: configs/packages.list
+  DIY_SCRIPT: diy.sh
 
 jobs:
   build:
@@ -87,6 +88,35 @@ jobs:
           fi
           ./scripts/feeds install -a
 
+      - name: Add extra themes
+        run: |
+          set -uo pipefail
+          # 这三个主题不在基础源里，直接克隆进 package/。
+          # netgear 的主题在仓库子目录、且用的是相对 include，需要提一级并改成绝对路径。
+          add_theme() {
+            name="$1"; repo="$2"; sub="$3"
+            dst="package/$name"
+            rm -rf "$dst"
+            if ! git clone --depth 1 -q "$repo" "$dst"; then
+              echo "✗ $name 克隆失败，跳过（不影响其它包）"; rm -rf "$dst"; return 0
+            fi
+            if [ ! -f "$dst/Makefile" ]; then
+              if [ -n "$sub" ] && [ -f "$dst/$sub/Makefile" ]; then
+                mv "$dst/$sub" "package/.$name.tmp"
+                rm -rf "$dst"
+                mv "package/.$name.tmp" "$dst"
+              else
+                echo "✗ $name 里找不到 Makefile，跳过"; rm -rf "$dst"; return 0
+              fi
+            fi
+            sed -i 's|include \.\./\.\./luci\.mk|include $(TOPDIR)/feeds/luci/luci.mk|' "$dst/Makefile"
+            echo "✓ $name 就位"
+          }
+          add_theme luci-theme-neobird https://github.com/thinktip/luci-theme-neobird.git ""
+          add_theme luci-theme-netgear https://github.com/tracemouse/luci-theme-netgear.git "luci-theme-netgear"
+          add_theme luci-theme-edge    https://github.com/kiddin9/luci-theme-edge.git ""
+          ls -d package/luci-theme-* 2>/dev/null || true
+
       - name: Load device config
         run: |
           if [ -f "$CONFIG_FILE" ]; then
@@ -129,12 +159,36 @@ jobs:
       - name: DIY script
         run: |
           # 改默认 IP、WiFi 名称、默认主题等，必须在 make defconfig 之前
-          if [ -f diy.sh ]; then bash diy.sh; else echo "没有 diy.sh，跳过"; fi
+          if [ -f "$DIY_SCRIPT" ]; then bash "$DIY_SCRIPT"; else echo "没有 $DIY_SCRIPT，跳过"; fi
 
       - name: Finalize config
         run: |
           set -euo pipefail
           make defconfig
+          # 不用但可能被别的包/feed 默认值带进来的服务，明确关掉：
+          # FTP 服务器、KMS 激活服务器、网络唤醒、OpenClash（只留 PassWall）
+          for p in luci-app-vsftpd vsftpd luci-app-vlmcsd vlmcsd luci-app-wol wol etherwake \
+                   luci-app-openclash openclash; do
+            sed -i "/^CONFIG_PACKAGE_${p}=/d" .config
+            echo "# CONFIG_PACKAGE_${p} is not set" >> .config
+          done
+          make defconfig
+          echo "已禁用：FTP 服务器 / KMS 服务器 / 网络唤醒 / OpenClash"
+          for p in luci-app-vsftpd luci-app-vlmcsd luci-app-wol luci-app-openclash; do
+            if grep -qxF "CONFIG_PACKAGE_${p}=y" .config; then
+              echo "  ✗ ${p} 仍然被启用，检查是否有别的包在依赖它"
+            else
+              echo "  ✓ ${p} 已关闭"
+            fi
+          done
+          # 主题：argon 必须在，且 PassWall 保留
+          for must in luci-theme-argon luci-app-passwall; do
+            if grep -qxF "CONFIG_PACKAGE_${must}=y" .config; then
+              echo "  ✓ ${must} 已启用"
+            else
+              echo "  ✗ ${must} 没有进入配置"
+            fi
+          done
           cp .config "config.effective-${{ env.TARGET_HINT }}.config"
           # 检查请求的插件是否真的进了配置（不存在或不满足依赖的会被 defconfig 丢掉）
           missing=""
@@ -252,7 +306,7 @@ jobs:
           HiWiFi B70 (HC5962) 固件，ramips/mt7621，squashfs。
 
           - 默认地址：http://192.168.2.1（电脑需在 192.168.2.x 网段）
-          - 默认 WiFi：PCDN，无密码（首次登录后请自行设置加密）
+          - 默认 WiFi：lede，无密码（首次登录后请自行设置加密）
           - 默认主题：Argon
           - 源码提交：$(cat source-revision.txt)
           - 配置：config.effective-${{ env.TARGET_HINT }}.config
