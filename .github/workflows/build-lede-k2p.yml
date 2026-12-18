@@ -1,0 +1,307 @@
+name: Build LEDE (Phicomm K2P minimal)
+
+# 斐讯 K2P 最精简版：ramips/mt7621，16MB flash / 128MB RAM，镜像上限 15744k
+# 不合并 feeds.conf.extra（不装任何第三方插件），构建更快
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "本次额外插件，逗号或空格分隔（注意 16MB 空间）"
+        type: string
+        required: false
+        default: ""
+      make_release:
+        description: "编译完成后发布 Release"
+        type: boolean
+        default: true
+  schedule:
+    - cron: "0 18 * * 5"   # UTC 周五 18:00 = 北京周六 02:00
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lede-k2p-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TARGET_HINT: phicomm-k2p
+  CONFIG_FILE: configs/k2p.config
+  PKG_FILE: configs/k2p-packages.list
+  DIY_SCRIPT: diy-k2p.sh
+
+jobs:
+  build:
+    name: Compile Phicomm K2P firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler \
+            fastjar file flex g++-multilib gawk gcc-multilib gettext genisoimage \
+            git gperf help2man intltool jq libc6-dev-i386 libelf-dev libfuse-dev \
+            libglib2.0-dev libgmp-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses-dev libnsl-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool llvm ninja-build p7zip-full patch pkgconf python3 python3-dev \
+            python3-pyelftools python3-setuptools qemu-utils rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs unzip wget xmlto xxd \
+            xz-utils zlib1g-dev zstd
+          sudo apt-get clean
+
+      - name: Prepare feeds
+        run: |
+          set -euo pipefail
+          # 精简版不引入第三方源；feeds.conf.extra 存在也不合并
+          if [ -f feeds.conf.extra ]; then
+            echo "跳过 feeds.conf.extra（K2P 精简版不需要第三方插件）"
+          fi
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Add extra themes
+        run: |
+          set -uo pipefail
+          # 默认不启用，只是把仓库放进 package/，方便在 k2p-packages.list 里一取消注释就能编
+          add_theme() {
+            name="$1"; repo="$2"; sub="$3"
+            dst="package/$name"
+            rm -rf "$dst"
+            if ! git clone --depth 1 -q "$repo" "$dst"; then
+              echo "✗ $name 克隆失败，跳过（不影响其它包）"; rm -rf "$dst"; return 0
+            fi
+            if [ ! -f "$dst/Makefile" ]; then
+              if [ -n "$sub" ] && [ -f "$dst/$sub/Makefile" ]; then
+                mv "$dst/$sub" "package/.$name.tmp"
+                rm -rf "$dst"
+                mv "package/.$name.tmp" "$dst"
+              else
+                echo "✗ $name 里找不到 Makefile，跳过"; rm -rf "$dst"; return 0
+              fi
+            fi
+            sed -i 's|include \.\./\.\./luci\.mk|include $(TOPDIR)/feeds/luci/luci.mk|' "$dst/Makefile"
+            echo "✓ $name 就位（未启用）"
+          }
+          add_theme luci-theme-neobird https://github.com/thinktip/luci-theme-neobird.git ""
+          add_theme luci-theme-netgear https://github.com/tracemouse/luci-theme-netgear.git "luci-theme-netgear"
+          add_theme luci-theme-edge    https://github.com/kiddin9/luci-theme-edge.git ""
+
+      - name: Load device config
+        run: |
+          if [ -f "$CONFIG_FILE" ]; then
+            echo "使用 $CONFIG_FILE"
+            cp "$CONFIG_FILE" .config
+          else
+            echo "未找到 $CONFIG_FILE，使用内置 Phicomm K2P 配置"
+            cat > .config <<'EOF'
+          CONFIG_TARGET_ramips=y
+          CONFIG_TARGET_ramips_mt7621=y
+          CONFIG_TARGET_ramips_mt7621_DEVICE_phicomm_k2p=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_TARGET_ROOTFS_TARGZ=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_LUCI_LANG_zh_Hans=y
+          EOF
+          fi
+
+      - name: Apply package selection
+        env:
+          EXTRA_PACKAGES: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          {
+            if [ -f "$PKG_FILE" ]; then sed -e 's/#.*//' "$PKG_FILE"; fi
+            printf '%s\n' "$EXTRA_PACKAGES" | tr ',;' '\n\n'
+          } | tr -d ' \t\r' | sed -E -e 's/=(y|m)$//' -e '/^$/d' | sort -u > /tmp/requested.txt
+
+          echo "本次请求的插件："
+          cat /tmp/requested.txt || true
+          while read -r pkg; do
+            [ -z "$pkg" ] && continue
+            case "$pkg" in
+              CONFIG_*) echo "$pkg=y" >> .config ;;
+              *)        echo "CONFIG_PACKAGE_${pkg}=y" >> .config ;;
+            esac
+          done < /tmp/requested.txt
+
+      - name: DIY script
+        run: |
+          if [ -f "$DIY_SCRIPT" ]; then bash "$DIY_SCRIPT"; else echo "没有 $DIY_SCRIPT，跳过"; fi
+
+      - name: Finalize config
+        run: |
+          set -euo pipefail
+          make defconfig
+          # 精简版：把不该出现的东西一律关掉（16MB 经不起折腾）
+          for p in luci-app-vsftpd vsftpd luci-app-vlmcsd vlmcsd luci-app-wol wol etherwake \
+                   luci-app-openclash openclash luci-app-passwall; do
+            sed -i "/^CONFIG_PACKAGE_${p}=/d" .config
+            echo "# CONFIG_PACKAGE_${p} is not set" >> .config
+          done
+          make defconfig
+          echo "已禁用：FTP / KMS / 网络唤醒 / OpenClash / PassWall"
+          for must in luci-theme-argon luci-base; do
+            if grep -qxF "CONFIG_PACKAGE_${must}=y" .config; then
+              echo "  ✓ ${must} 已启用"
+            else
+              echo "  ✗ ${must} 没有进入配置"
+            fi
+          done
+          cp .config "config.effective-${{ env.TARGET_HINT }}.config"
+          missing=""
+          while read -r pkg; do
+            [ -z "$pkg" ] && continue
+            if [[ "$pkg" == CONFIG_* ]]; then key="$pkg"; else key="CONFIG_PACKAGE_$pkg"; fi
+            if grep -qxF "${key}=y" .config || grep -qxF "${key}=m" .config; then
+              echo "  ✓ ${key}=y"
+            else
+              echo "  ✗ ${key} 未生效"
+              missing="$missing $key"
+            fi
+          done < /tmp/requested.txt
+          if [ -n "$missing" ]; then
+            {
+              echo "### 以下插件未进入配置"
+              echo '```'
+              echo "$missing" | tr ' ' '\n' | sed '/^$/d'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Cache downloads
+        uses: actions/cache@v6
+        with:
+          path: dl
+          key: lede-dl-${{ env.TARGET_HINT }}-${{ github.run_id }}
+          restore-keys: |
+            lede-dl-${{ env.TARGET_HINT }}-
+            lede-dl-ramips-
+
+      - name: Download sources
+        env:
+          CURL_OPTIONS: --speed-limit 1024 --speed-time 60
+        run: |
+          for goal in tools/flock/compile tools/download toolchain/download package/download target/download; do
+            make -j"$(nproc)" "$goal" || make -j1 V=s "$goal"
+          done
+
+      - name: Build firmware
+        run: |
+          make -j"$(( $(nproc) * 2 + 2 ))" || make -j1 V=s
+
+      - name: Verify and collect images
+        run: |
+          set -euo pipefail
+          images=$(dirname "$(find bin/targets -name profiles.json -print -quit)")
+          echo "images dir: $images"
+          (cd "$images" && sha256sum -c sha256sums)
+          mkdir -p firmware
+          cp "$images"/profiles.json "$images"/config.buildinfo "$images"/feeds.buildinfo \
+             "$images"/version.buildinfo firmware/ 2>/dev/null || true
+          find "$images" -maxdepth 1 -type f \
+            \( -name '*.bin' -o -name '*.itb' -o -name '*.img.gz' -o -name '*.tar.gz' \
+               -o -name '*.manifest' -o -name '*.trx' \) \
+            -exec cp {} firmware/ \;
+          git rev-parse HEAD > firmware/source-revision.txt
+          cp "config.effective-${{ env.TARGET_HINT }}.config" firmware/
+          (cd firmware && sha256sum ./* > ../sha256sums)
+          mv sha256sums firmware/
+          ls -lh firmware
+          bin=$(find firmware -name 'sysupgrade.bin' -print -quit || true)
+          if [ -n "$bin" ]; then
+            size=$(stat -c%s "$bin")
+            echo "sysupgrade.bin = $size 字节，上限 16121856 字节（15744k）"
+            if [ "$size" -gt 16121856 ]; then
+              echo "警告：超过 K2P 的 flash 上限，刷不进去"
+            fi
+          fi
+          {
+            echo "### 固件"
+            echo '```'
+            ls -1 *.bin *.itb 2>/dev/null || true
+            echo '```'
+            echo "K2P 精简版：只有 LuCI 中文 + Argon，没有代理。"
+            echo "刷机：Breed 里刷 sysupgrade.bin（这台没有 factory.bin）。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: lede-${{ env.TARGET_HINT }}-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-k2p-${{ github.run_number }}.${{ github.run_attempt }}
+          path: |
+            .config
+            logs/
+            bin/targets/**/*.log
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  release:
+    name: Publish release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.make_release || github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: lede-${{ env.TARGET_HINT }}-${{ github.run_number }}
+          path: firmware
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TZ: Asia/Shanghai
+        run: |
+          set -euo pipefail
+          cd firmware
+          sha256sum -c sha256sums
+          tag="lede-${{ env.TARGET_HINT }}-$(date +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          斐讯 K2P 最精简固件，ramips/mt7621，squashfs。16MB flash / 128MB RAM。
+
+          - 默认地址：http://192.168.2.6（和 B70 .1、N1 .2、歌华链 .5 错开）
+          - 默认 WiFi：lede，无密码（首次登录后请自行设置加密）
+          - 默认主题：Argon
+          - 只带 LuCI 中文 + Argon，没有代理、没有 FTP/KMS/网络唤醒
+          - 源码提交：$(cat source-revision.txt)
+          - 配置：config.effective-${{ env.TARGET_HINT }}.config
+          - 校验：同目录 sha256sums
+
+          刷机：Breed 控制台刷 sysupgrade.bin（这台只产出这一个镜像）。
+          16MB 闪存放不下 PassWall / OpenClash，别硬塞。
+          EOF
+          gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "LEDE K2P 精简版 $(date +%Y.%m.%d)" \
+            --notes-file "$RUNNER_TEMP/notes.md" ./*

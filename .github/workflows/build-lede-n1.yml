@@ -89,6 +89,35 @@ jobs:
           fi
           ./scripts/feeds install -a
 
+      - name: Add extra themes
+        run: |
+          set -uo pipefail
+          # 这三个主题不在基础源里，直接克隆进 package/。
+          # netgear 的主题在仓库子目录、且用的是相对 include，需要提一级并改成绝对路径。
+          add_theme() {
+            name="$1"; repo="$2"; sub="$3"
+            dst="package/$name"
+            rm -rf "$dst"
+            if ! git clone --depth 1 -q "$repo" "$dst"; then
+              echo "✗ $name 克隆失败，跳过（不影响其它包）"; rm -rf "$dst"; return 0
+            fi
+            if [ ! -f "$dst/Makefile" ]; then
+              if [ -n "$sub" ] && [ -f "$dst/$sub/Makefile" ]; then
+                mv "$dst/$sub" "package/.$name.tmp"
+                rm -rf "$dst"
+                mv "package/.$name.tmp" "$dst"
+              else
+                echo "✗ $name 里找不到 Makefile，跳过"; rm -rf "$dst"; return 0
+              fi
+            fi
+            sed -i 's|include \.\./\.\./luci\.mk|include $(TOPDIR)/feeds/luci/luci.mk|' "$dst/Makefile"
+            echo "✓ $name 就位"
+          }
+          add_theme luci-theme-neobird https://github.com/thinktip/luci-theme-neobird.git ""
+          add_theme luci-theme-netgear https://github.com/tracemouse/luci-theme-netgear.git "luci-theme-netgear"
+          add_theme luci-theme-edge    https://github.com/kiddin9/luci-theme-edge.git ""
+          ls -d package/luci-theme-* 2>/dev/null || true
+
       - name: Load device config
         run: |
           if [ -f "$CONFIG_FILE" ]; then
@@ -253,7 +282,7 @@ jobs:
           Phicomm N1 固件，Amlogic S905D / aarch64，ext4，rootfs 2048MB。
 
           - 默认地址：http://192.168.2.2（旁路由；主路由 B70 为 192.168.2.1）
-          - 默认 WiFi：PCDN-N1，无密码
+          - 默认 WiFi：lede，无密码
           - 默认主题：Argon
           - 内置：OpenClash + PassWall + TTYD + DDNS + WOL + 流量统计 + DiskMan
           - 源码提交：$(cat source-revision.txt)

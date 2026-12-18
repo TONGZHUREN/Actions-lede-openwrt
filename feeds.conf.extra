@@ -1,8 +1,9 @@
 # 第三方源。编译时会被插到 feeds.conf.default 最前面，同名包以这里为准。
 # 注意：换行续写（\）不要用在 src-git 行里，一条源一行。
 
-# OpenClash（提供 luci-app-openclash）——已停用，去掉下一行的 # 即可恢复
-#src-git openclash https://github.com/vernesong/OpenClash.git;master
+# OpenClash（提供 luci-app-openclash）——N1 版要用，所以保持启用。
+# B70 的清单里这一项是注释状态，多拉一个源不影响它的体积。
+src-git openclash https://github.com/vernesong/OpenClash.git;master
 
 # PassWall（luci-app-passwall 需要这两个源，缺一个都编不过）
 src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main

@@ -1,0 +1,16 @@
+# K2P 最精简版：16MB 闪存 / 15744k 上限，只留界面和主题
+# 想要别的插件就往下加，加完先估算体积，超了构建会在 check-size 阶段报 Image too big
+
+# 唯一的插件：主题。默认主题要用它，否则 diy-k2p.sh 里把默认值指过去会没样式
+luci-theme-argon
+
+# 下面这些在有空间的前提下可以考虑，现在都不装：
+#luci-app-ttyd
+#luci-app-ddns
+#luci-app-upnp
+#luci-app-wol
+#luci-app-mwan3
+#luci-app-diskman
+#luci-app-statistics
+#luci-app-passwall        # 装不下，别试
+#luci-app-openclash       # 同上

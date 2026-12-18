@@ -1,0 +1,24 @@
+# 歌华链 GHL-R-001 插件清单
+# 32MB flash，和 B70 一个量级：PassWall 能装，主题要谨慎
+
+# 主题
+luci-theme-argon
+luci-app-argon-config
+
+# 额外主题：32MB 下装 PassWall 后再加很容易 Image too big，想试就一次加一个
+#luci-theme-neobird
+#luci-theme-netgear
+#luci-theme-edge
+
+# 代理前端：PassWall（要 OpenClash 就放开 feeds.conf.extra 里的 openclash 源）
+luci-compat
+#luci-app-openclash
+luci-app-passwall
+
+luci-app-mwan3
+luci-app-ttyd
+luci-app-ddns
+luci-app-upnp
+luci-app-wol
+luci-app-statistics
+luci-app-diskman
