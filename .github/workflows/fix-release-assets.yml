@@ -1,0 +1,43 @@
+name: fix-release-assets
+
+# 临时工具：把某次 run 的产物补传到已建好的 Release 上（用完就删）
+# 起因：release job 里 gh release upload 缺仓库上下文，Release 建出来了但资产没传上去
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "源 run id"
+        required: true
+      artifact:
+        description: "artifact 名称"
+        required: true
+      tag:
+        description: "目标 release tag"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  fix:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: download artifact and upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          aid=$(gh api "repos/$GH_REPO/actions/runs/${{ inputs.run_id }}/artifacts" \
+                  | jq -r --arg n "${{ inputs.artifact }}" '.artifacts[] | select(.name==$n) | .id' | head -1)
+          echo "artifact id=$aid"
+          [ -n "$aid" ] || { echo "::error::找不到 artifact ${{ inputs.artifact }}"; exit 1; }
+          curl -sSL -H "Authorization: token $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+               -o /tmp/fw.zip "https://api.github.com/repos/$GH_REPO/actions/artifacts/$aid/zip"
+          ls -lh /tmp/fw.zip
+          mkdir -p fw && unzip -q /tmp/fw.zip -d fw
+          ls -lh fw
+          gh release upload "${{ inputs.tag }}" fw/* --clobber
+          echo "上传完成，release 现有资产："
+          gh api "repos/$GH_REPO/releases/tags/${{ inputs.tag }}" --jq '.assets[] | "\(.name) \(.size) 字节"'
