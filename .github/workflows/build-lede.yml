@@ -1,6 +1,6 @@
 name: Build LEDE (HiWiFi B70)
 
-# 手动触发（可勾选插件），或每周日早上 7 点（北京时间）自动编译
+# 手动触发（可勾选插件），或每周日早上 6 点（北京时间）自动编译
 on:
   workflow_dispatch:
     inputs:
@@ -14,7 +14,7 @@ on:
         type: boolean
         default: true
   schedule:
-    - cron: "0 23 * * 6"   # UTC 周六 23:00 = 北京时间 周日 07:00
+    - cron: "0 22 * * 6"   # UTC 周六 22:00 = 北京时间 周日 06:00
 
 permissions:
   contents: read
