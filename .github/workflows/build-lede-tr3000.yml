@@ -327,7 +327,7 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           Cudy TR3000 v1 固件，mediatek/filogic，MT7981B，squashfs。128MB NAND / 256MB RAM。
 
-          - 默认地址：http://192.168.2.7（和 B70 .110、N1 .120、歌华链 .5、K2P .6 错开）
+          - 默认地址：http://192.168.2.1（当主路由用；B70/N1 是 10.10.10.x 旁路由，歌华链 .5、K2P .6 不冲突）
           - 默认 WiFi：lede，无密码（首次登录后请自行设置加密）
           - 默认主题：Argon
           - 插件：OpenClash（不含内核，首次进「OpenClash → 内核更新」下载一次）+ ttyd + upnp + mwan3 + ddns

@@ -22,7 +22,7 @@
 | 斐讯 N1（**旁路由**） | `build-lede-n1.yml` | `configs/n1.config` | `configs/n1-packages.list` | `diy-n1.sh` | `10.10.10.120`，网关/DNS `10.10.10.1` | **不编译无线** | `*sysupgrade.img.gz` | 无（2GB rootfs） |
 | 歌华链 GHL-R-001 | `build-lede-gehua.yml` | `configs/gehua.config` | `configs/gehua-packages.list` | `diy-gehua.sh` | `192.168.2.5` | `lede` | `*sysupgrade.bin` | 32448k |
 | 斐讯 K2P（精简） | `build-lede-k2p.yml` | `configs/k2p.config` | `configs/k2p-packages.list` | `diy-k2p.sh` | `192.168.2.6` | `lede` | `*sysupgrade.bin` | 15744k |
-| Cudy TR3000 v1（128MB） | `build-lede-tr3000.yml` | `configs/tr3000.config` | `configs/tr3000-packages.list` | `diy-tr3000.sh` | `192.168.2.7` | `lede` | `*sysupgrade.bin` | 61440k（自设 60MB） |
+| Cudy TR3000 v1（128MB） | `build-lede-tr3000.yml` | `configs/tr3000.config` | `configs/tr3000-packages.list` | `diy-tr3000.sh` | `192.168.2.1`（主路由） | `lede` | `*sysupgrade.bin` | 61440k（自设 60MB） |
 
 五者的并发组、缓存键、Artifact 名分开，可同时触发。定时错峰：B70 07:00、N1 07:10、歌华链 07:20、K2P 07:30、TR3000 07:40（北京时间，每周日）。
 

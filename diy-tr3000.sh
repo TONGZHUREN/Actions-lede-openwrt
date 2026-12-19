@@ -3,16 +3,16 @@
 # 由 workflow 的 "DIY script" 步骤在 make defconfig 之前执行
 set -e
 
-# 默认 192.168.2.7：和 B70(.110 旁路由)、N1(.120 旁路由)、歌华链(.5)、K2P(.6) 错开，
-# 插进现有网络不抢地址。要拿它当主路由就把下面两处改成 192.168.1.1 / 192.168.2.1。
-echo "==> 默认管理地址改为 192.168.2.7"
+# 默认 192.168.2.1：这台当主路由用（拨号 + DHCP + WiFi）。B70/N1 是 10.10.10.x 旁路由，
+# 歌华链(.5)、K2P(.6) 都挂在 192.168.2.x 的其他地址上，不会撞。
+echo "==> 默认管理地址改为 192.168.2.1"
 gen="package/base-files/files/bin/config_generate"
 if [ ! -f "$gen" ]; then
   echo "错误：找不到 $gen"
   exit 1
 fi
-sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"192.168.2.7"/' "$gen"
-if grep -q 'ipaddr:-"192\.168\.2\.7"' "$gen"; then
+sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"192.168.2.1"/' "$gen"
+if grep -q 'ipaddr:-"192\.168\.2\.1"' "$gen"; then
   echo "    OK"
 else
   echo "错误：config_generate 里的默认 IP 没替换成功，上游写法可能变了"
