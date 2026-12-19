@@ -70,16 +70,46 @@ echo "    bootstrap 保留为兜底主题"
 echo "==> 写入旁路由开机配置"
 mkdir -p files/etc/uci-defaults
 cat > files/etc/uci-defaults/98-bypass-router <<'EOF'
-# 旁路由：网关/DNS 指向主路由，本机不跑 DHCP，避免和主路由抢地址
+# ============ N1 旁路由出厂配置 ============
+# 拓扑：主路由 B70 = 192.168.2.1（拨号 + DHCP），N1 = 192.168.2.2（只做代理/分流）
+# 客户端有两种用法：① 主路由 DHCP 里把网关/DNS 指到 .2；② 客户端手动改网关
+
+# --- 1. 接口：静态 IP，网关和 DNS 都指向主路由 ---
+uci -q set network.lan.proto='static'
+uci -q set network.lan.ipaddr='192.168.2.2'
+uci -q set network.lan.netmask='255.255.255.0'
 uci -q set network.lan.gateway='192.168.2.1'
 uci -q set network.lan.dns='192.168.2.1'
 uci -q set network.lan.peerdns='0'
+uci -q set network.lan.force_link='1'
+# 关掉 IPv6，避免客户端从主路由拿 v6 地址后绕过代理
+uci -q set network.lan.ipv6='0'
+uci -q delete network.lan.ip6assign 2>/dev/null || true
+uci -q delete network.lan.ip6hint 2>/dev/null || true
+
+# --- 2. 本机不跑任何 DHCP / RA，绝不和主路由抢地址 ---
 uci -q set dhcp.lan.ignore='1'
+uci -q set dhcp.lan.dhcpv6='disabled'
+uci -q set dhcp.lan.ra='disabled'
+uci -q set dhcp.lan.ndp='disabled'
+uci -q set dhcp.odhcpd.maindhcp='0'
+uci -q set dhcp.odhcpd.ra='disabled'
+uci -q set dhcp.odhcpd.dhcpv6='disabled'
+
+# --- 3. LAN 上开 NAT：客户端网关指向 .2 时回程才通（旁路由必备）---
+uci -q set firewall.@zone[0].input='ACCEPT'
+uci -q set firewall.@zone[0].output='ACCEPT'
+uci -q set firewall.@zone[0].forward='ACCEPT'
+uci -q set firewall.@zone[0].masquerade='1'
+# 允许 LAN 侧访问 LuCI / SSH / DNS
+uci -q set firewall.@zone[0].mtu_fix='1'
+
 uci -q commit network
 uci -q commit dhcp
+uci -q commit firewall
 exit 0
 EOF
 chmod +x files/etc/uci-defaults/98-bypass-router
-echo "    已写入 98-bypass-router（网关 192.168.2.1、关闭 DHCP）"
+echo "    已写入 98-bypass-router（.2 静态 IP、网关/DNS 指向 .1、关 DHCP/RA/IPv6、LAN 开 NAT）"
 
 echo "==> diy-n1.sh 完成"
