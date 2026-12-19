@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================================================
 # 斐讯 E1（K2 硬件）【AP 模式】构建前自定义
-#   - 管理地址 192.168.2.10，和主路由 192.168.2.1 同网段
+#   - 管理地址 10.10.10.10，和主路由 10.10.10.1 同网段
 #   - 不做路由：删掉 WAN，LAN 当交换口，DHCP 服务关闭（由主路由发地址）
 #   - 无线：SSID `14*105`，密码 `1478963250`，WPA2-PSK(CCMP)，2.4G + 5G 都开
 #   - root 密码 password（和其他几台统一）
@@ -9,14 +9,14 @@
 # ============================================================================
 set -e
 
-echo "==> 默认管理地址改为 192.168.2.10（AP 模式）"
+echo "==> 默认管理地址改为 10.10.10.10（AP 模式）"
 gen="package/base-files/files/bin/config_generate"
 if [ ! -f "$gen" ]; then
   echo "错误：找不到 $gen"
   exit 1
 fi
-sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"192.168.2.10"/' "$gen"
-if grep -q 'ipaddr:-"192\.168\.2\.10"' "$gen"; then
+sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"10.10.10.10"/' "$gen"
+if grep -q 'ipaddr:-"10\.10\.10\.10"' "$gen"; then
   echo "    OK"
 else
   echo "错误：config_generate 里的默认 IP 没替换成功，上游写法可能变了"
@@ -45,12 +45,12 @@ THEMEEOF
 chmod +x files/etc/uci-defaults/99-default-theme
 echo "    已写入 files/etc/uci-defaults/99-default-theme"
 
-echo "==> 写入 AP 模式出厂配置（192.168.2.10、无 WAN、关 DHCP、无线 14*105）"
+echo "==> 写入 AP 模式出厂配置（10.10.10.10、无 WAN、关 DHCP、无线 14*105）"
 cat > files/etc/uci-defaults/97-ap-mode <<'APEOF'
 # ============ 斐讯 E1 AP 模式出厂配置 ============
-# 拓扑：主路由 192.168.2.1（拨号 + DHCP）── 交换机/主路由 LAN ── E1 唯一的网口
+# 拓扑：主路由 10.10.10.1（拨号 + DHCP）── 交换机/主路由 LAN ── E1 唯一的网口
 # E1 只当 AP + 交换机用：同网段、不路由、不发 DHCP，客户端由主路由分配地址。
-# 管理地址 192.168.2.10（在 B70 的 DHCP 池 192.168.2.100-249 之外，不会冲突）
+# 管理地址 10.10.10.10（主路由 DHCP 池一般是 10.10.10.100 起，.10 不会被分出去）
 
 # --- 1. 删掉 WAN / WAN6，E1 只有一个口，全部当 LAN ---
 uci -q delete network.wan 2>/dev/null || true
@@ -58,15 +58,28 @@ uci -q delete network.wan6 2>/dev/null || true
 
 # --- 2. LAN：同网段静态地址，网关和 DNS 指主路由 ---
 uci -q set network.lan.proto='static'
-uci -q set network.lan.ipaddr='192.168.2.10'
+uci -q set network.lan.ipaddr='10.10.10.10'
 uci -q set network.lan.netmask='255.255.255.0'
-uci -q set network.lan.gateway='192.168.2.1'
-uci -q set network.lan.dns='192.168.2.1'
+uci -q set network.lan.gateway='10.10.10.1'
+uci -q set network.lan.dns='10.10.10.1'
 uci -q set network.lan.peerdns='0'
 uci -q set network.lan.delegate='0'
 uci -q set network.lan.force_link='1'
 uci -q delete network.lan.ip6assign 2>/dev/null || true
 uci -q delete network.lan.ip6ifaceid 2>/dev/null || true
+
+# --- 2.1 万一板子上唯一的网口被标成 WAN，把它也并进 br-lan，插哪个口都能用 ---
+for d in $(uci -q show network 2>/dev/null | sed -n 's/^network\.\(@device\[[0-9]*\]\)=.*/\1/p'); do
+  [ "$(uci -q get network.$d.name)" = "br-lan" ] || continue
+  [ "$(uci -q get network.$d.type)" = "bridge" ] || continue
+  ports=$(uci -q get network.$d.ports)
+  [ -n "$ports" ] || continue
+  case " $ports " in
+    *" wan "*) ;;
+    *) uci -q add_list network.$d.ports='wan'
+       echo "    br-lan 补上 wan 口（E1 只有一个网口，哪个口都要当 LAN）" ;;
+  esac
+done
 
 # --- 3. 关掉 DHCP 服务（地址由主路由发），IPv6 通告也关 ---
 uci -q set dhcp.lan.ignore='1'
@@ -81,7 +94,7 @@ uci -q set dhcp.odhcpd.dhcpv6='disabled'
 # --- 4. dnsmasq 只做本机 DNS 转发，上游指主路由 ---
 uci -q set dhcp.@dnsmasq[0].noresolv='0'
 uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
-uci -q add_list dhcp.@dnsmasq[0].server='192.168.2.1'
+uci -q add_list dhcp.@dnsmasq[0].server='10.10.10.1'
 
 # --- 5. 防火墙：AP 模式不做 NAT，只留 LAN 全通 ---
 uci -q set firewall.@zone[0].input='ACCEPT'
@@ -134,7 +147,7 @@ uci -q commit firewall
 exit 0
 APEOF
 chmod +x files/etc/uci-defaults/97-ap-mode
-echo "    已写入 97-ap-mode（192.168.2.10、删 WAN、关 DHCP、SSID 14*105 / WPA2 密码 1478963250）"
+echo "    已写入 97-ap-mode（10.10.10.10、删 WAN、关 DHCP、SSID 14*105 / WPA2 密码 1478963250）"
 
 echo "==> 校验：无线 SSID / 加密写在脚本里了"
 if grep -q "ssid='14\*105'" files/etc/uci-defaults/97-ap-mode && \

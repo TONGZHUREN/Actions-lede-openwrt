@@ -1,7 +1,7 @@
 name: Build LEDE (Phicomm E1 AP)
 
 # 斐讯 E1 无线扩展器 = K2 硬件：ramips/mt7620，MT7620A + MT7612EN，8MB flash / 64MB RAM
-# 只做 AP：同网段 192.168.2.10、关 DHCP、SSID 14*105 / WPA2 1478963250，镜像上限 7872k
+# 只做 AP：同网段 10.10.10.10、关 DHCP、SSID 14*105 / WPA2 1478963250，镜像上限 7872k
 on:
   workflow_dispatch:
     inputs:
@@ -303,10 +303,10 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           斐讯 E1 无线扩展器固件（硬件同 K2：MT7620A + MT7612EN，8MB flash / 64MB RAM）。**AP 模式**。
 
-          - 管理地址：http://192.168.2.10（和主路由 192.168.2.1 同网段，插上就是 AP）
+          - 管理地址：http://10.10.10.10（和主路由 10.10.10.1 同网段，插上就是 AP）
           - WiFi：`14*105`，密码 `1478963250`，WPA2-PSK(CCMP)，2.4G + 5G 同名同密
           - 路由功能：**关闭**。WAN 接口已删除，唯一的网口当 LAN；DHCP 服务关闭，客户端地址由主路由分配
-          - 本机网关 / DNS：192.168.2.1
+          - 本机网关 / DNS：10.10.10.1
           - 登录密码：root / password（所有机型统一，进后台第一件事请改掉）
           - 主题：bootstrap（8MB flash 放不下 Argon）
           - 插件：无（只有 LuCI 中文）
@@ -315,7 +315,7 @@ jobs:
           - 校验：同目录 sha256sums
 
           刷机：E1 没有独立 target，这份是 K2（PSG1218 Bx）的镜像，两者板子一样。先拆机/免拆刷 psg1218 版 Breed，
-          再在 Breed 里刷这个 sysupgrade.bin。刷完用网线接它唯一的网口，浏览器进 192.168.2.10。
+          再在 Breed 里刷这个 sysupgrade.bin。刷完用网线接它唯一的网口，浏览器进 10.10.10.10。
           注意：8MB flash 很紧，别往里塞插件；要加就先去掉 CONFIG_LUCI_LANG_zh_Hans 腾空间。
           EOF
           # 建 release 走 REST API + 重试：失败时把响应体打出来，便于判断是权限不足还是别的原因
