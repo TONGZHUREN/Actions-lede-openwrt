@@ -262,17 +262,54 @@ jobs:
             \( -name '*.bin' -o -name '*.itb' -o -name '*.img.gz' -o -name '*.tar.gz' \
                -o -name '*.manifest' -o -name '*.ubi' -o -name '*.trx' \) \
             -exec cp {} firmware/ \;
-          # ---- 插件单独打包：这次编出来的所有 .ipk 打成一个 tar.gz，可单独拷到设备上装 ----
-          find bin/targets bin/packages -type f -name '*.ipk' > /tmp/ipklist.txt 2>/dev/null || true
-          ipk_count=$(wc -l < /tmp/ipklist.txt)
+          # ---- 插件按分类打包：把本次编出的 .ipk 按用途分成 6 个 tar.gz ----
+          # 分类只看包文件名，所以「前端」和「内核」会落到同一类里，装的时候一起装
+          find bin/targets bin/packages -type f -name '*.ipk' > /tmp/ipk_all.txt 2>/dev/null || true
+          ipk_count=$(wc -l < /tmp/ipk_all.txt)
           echo "收集到 $ipk_count 个 ipk"
-          if [ "$ipk_count" -gt 0 ]; then
-            tar -czf "firmware/packages-${TARGET_HINT}.tar.gz" -T /tmp/ipklist.txt
-            echo "已打包：firmware/packages-${TARGET_HINT}.tar.gz"
-            ls -lh "firmware/packages-${TARGET_HINT}.tar.gz"
-          else
+          mkdir -p /tmp/cat
+          for c in theme proxy net storage tools base; do : > "/tmp/cat/$c.txt"; done
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            b=$(basename "$f")
+            case "$b" in
+              luci-theme-*|*argon*|luci-app-design-config*) echo "$f" >> /tmp/cat/theme.txt ;;
+              *openclash*|*passwall*|*ssr-plus*|*xray*|*sing-box*|*v2ray*|*hysteria*|*shadowsocks*|*naiveproxy*|*chinadns*|*dns2socks*|*microsocks*|*tcping*|*geoview*|*smartdns*|*trojan*|*tuic*) echo "$f" >> /tmp/cat/proxy.txt ;;
+              *mwan3*|*upnp*|*ddns*|*sqm*|*nlbwmon*|*banip*|*adblock*|*wol*|*etherwake*|*accesscontrol*|*turboacc*|*arpbind*|*autoreboot*|*syncdial*) echo "$f" >> /tmp/cat/net.txt ;;
+              *samba*|*ksmbd*|*nfs*|*diskman*|*block-mount*|*usb-storage*|*exfat*|*ntfs*|*automount*|*hd-idle*|*smartmontools*) echo "$f" >> /tmp/cat/storage.txt ;;
+              *ttyd*|*statistics*|*collectd*|*filetransfer*|*netdata*|*htop*|*nano*) echo "$f" >> /tmp/cat/tools.txt ;;
+              *) echo "$f" >> /tmp/cat/base.txt ;;
+            esac
+          done < /tmp/ipk_all.txt
+          {
+            echo "# 插件分类包（packages-${TARGET_HINT}-*.tar.gz）"
+            echo ""
+            echo "| 分类 | 文件 | 包数 | 压缩后 | 内含（示例） |"
+            echo "|---|---|---|---|---|"
+          } > firmware/packages-index.md
+          declare -A desc=( [theme]="主题与界面：luci-theme-*、argon-config" \
+                            [proxy]="代理：openclash/passwall/ssr-plus + 各自内核" \
+                            [net]="网络与路由：mwan3、upnp、ddns、sqm、nlbwmon" \
+                            [storage]="存储与共享：samba4、ksmbd、nfs、diskman、自动挂载" \
+                            [tools]="终端与运维：ttyd、statistics/collectd、filetransfer" \
+                            [base]="内核与基础库：kmod-*、lib*、base-files、dnsmasq 等" )
+          declare -A zh=( [theme]="主题与界面" [proxy]="代理" [net]="网络与路由" \
+                          [storage]="存储与共享" [tools]="终端与运维" [base]="内核与基础库" )
+          for c in theme proxy net storage tools base; do
+            n=$(grep -c . "/tmp/cat/$c.txt" || true)
+            if [ "${n:-0}" -eq 0 ]; then continue; fi
+            out="firmware/packages-${TARGET_HINT}-${c}.tar.gz"
+            tar -czf "$out" -T "/tmp/cat/$c.txt"
+            sz=$(du -h "$out" | cut -f1)
+            echo "  ✓ ${c}: $n 个包，$sz"
+            echo "| ${zh[$c]}（\`$c\`） | \`$(basename "$out")\` | $n | $sz | ${desc[$c]} |" >> firmware/packages-index.md
+          done
+          if [ "$ipk_count" -eq 0 ]; then
             echo "警告：没有找到任何 .ipk，跳过插件打包"
+            echo "（本次没有产出 ipk）" >> firmware/packages-index.md
           fi
+          echo "" >> firmware/packages-index.md
+          echo '装法：解包后 `opkg install --force-reinstall /tmp/pk/bin/.../packages/*.ipk`，或只挑需要的 ipk。' >> firmware/packages-index.md
           git rev-parse HEAD > firmware/source-revision.txt
           cp "config.effective-${{ env.TARGET_HINT }}.config" firmware/
           # 在自己目录外生成校验单，避免把 sha256sums 本身算进去
@@ -297,7 +334,7 @@ jobs:
             echo '```'
             echo "B70 刷机：Breed 里刷 factory.bin 做整机替换，已刷过本固件的走 LuCI 升级 sysupgrade.bin。"
             echo ""
-            echo "插件独立包：packages-${TARGET_HINT}.tar.gz（本次编出的全部 .ipk，可单独拷到设备上装）"
+            echo "插件分类包：packages-${TARGET_HINT}-{theme,proxy,net,storage,tools,base}.tar.gz，清单见 packages-index.md"
             echo ""
             echo "本次自己选的插件："
             echo '```'
@@ -359,7 +396,13 @@ jobs:
           - WAN：默认 DHCP（光猫拨号/路由模式）；PPPoE 请到 网络 → 接口 → WAN 改成 pppoe 填宽带账号
           - DHCP 服务：开启，地址池 192.168.2.100-249，下发的网关和 DNS 都是 192.168.2.1
           - 插件：PassWall、SSR-Plus（xray 核心已打包）、mwan3、ttyd、ddns、upnp、Argon + 配置页
-          - 插件独立包：`packages-hiwifi-hc5962.tar.gz` —— 本次编译产出的全部 .ipk，解压后可单独 opkg 安装
+          - 插件分类包（全部 .ipk，按用途分开，见 packages-index.md）：
+            `packages-hiwifi-hc5962-theme.tar.gz` 主题与界面、
+            `-proxy.tar.gz` 代理（OpenClash/PassWall/SSR-Plus 及内核）、
+            `-net.tar.gz` 网络与路由（mwan3/upnp/ddns/sqm）、
+            `-storage.tar.gz` 存储与共享（samba4/nfs/diskman）、
+            `-tools.tar.gz` 终端与运维（ttyd/statistics）、
+            `-base.tar.gz` 内核与基础库（kmod/lib/base-files）
           - 源码提交：$(cat source-revision.txt)
           - 配置：config.effective-${{ env.TARGET_HINT }}.config
           - 校验：同目录 sha256sums，刷机前先跑 sha256sum -c sha256sums

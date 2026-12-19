@@ -188,17 +188,29 @@ diy.sh  diy-n1.sh  diy-gehua.sh  diy-k2p.sh
 **文件名必须叫 `feeds.conf.extra`，放在仓库根目录、和 `feeds.conf.default` 同级**；放别处或改名都不会生效（`Prepare feeds` 步骤日志里会打印「已合并 feeds.conf.extra」）。
 
 
-### 插件单独打包
+### 插件按分类打包
 
-B70 的工作流在收产物时会顺手把本次编出来的所有 `.ipk` 打成一个 `packages-hiwifi-hc5962.tar.gz`，和固件放同一个 Release / Artifact：
+B70 的工作流收产物时会把本次编出来的所有 `.ipk` **按用途分成 6 个包**，和固件放同一个 Release / Artifact，另外附一份 `packages-index.md` 说明每类里有几个包、多大：
+
+| 分类 | 文件名 | 里面有什么 |
+|---|---|---|
+| 主题与界面 | `packages-hiwifi-hc5962-theme.tar.gz` | `luci-theme-*`、`luci-app-argon-config`、`luci-app-design-config` |
+| 代理 | `packages-hiwifi-hc5962-proxy.tar.gz` | openclash / passwall / ssr-plus 前端 + `xray-core`、`sing-box`、`hysteria`、`shadowsocks-rust`、`chinadns-ng` 等内核 |
+| 网络与路由 | `packages-hiwifi-hc5962-net.tar.gz` | `mwan3`、`upnp`、`ddns`、`sqm`、`nlbwmon`、`banip`、`adblock`、`wol` |
+| 存储与共享 | `packages-hiwifi-hc5962-storage.tar.gz` | `samba4`、`ksmbd`、`nfs`、`diskman`、`block-mount`、`exfat`/`ntfs` 驱动 |
+| 终端与运维 | `packages-hiwifi-hc5962-tools.tar.gz` | `ttyd`、`statistics` + `collectd`、`filetransfer`、`htop` |
+| 内核与基础库 | `packages-hiwifi-hc5962-base.tar.gz` | 其余全部：`kmod-*`、`lib*`、`base-files`、`dnsmasq`、`busybox` 等 |
+
+分类是按**包文件名**匹配的，所以同一功能的前端和内核会落到同一类里（比如 `luci-app-passwall` 和 `xray-core` 都在 proxy），装的时候不会漏依赖。
 
 ```sh
-mkdir -p /tmp/pk && tar -xzf packages-hiwifi-hc5962.tar.gz -C /tmp/pk   # 解包后是 bin/.../packages/*.ipk 的原目录结构
-scp /tmp/pk/bin/targets/*/*/packages/*.ipk root@192.168.2.1:/tmp/
-ssh root@192.168.2.1 "opkg install --force-reinstall /tmp/*.ipk"
+# 只装代理那一类
+mkdir -p /tmp/pk && tar -xzf packages-hiwifi-hc5962-proxy.tar.gz -C /tmp/pk
+scp -r /tmp/pk/bin root@192.168.2.1:/tmp/
+ssh root@192.168.2.1 "opkg install --force-reinstall /tmp/bin/targets/*/*/packages/*.ipk"
 ```
 
-用途：固件刷好之后想补装/换版本，不用重新编译整包；也可以拿单个 ipk 去装到别的同架构（`ramips/mt7621`）机器上。注意 `.ipk` 只是 LuCI 前端和脚本，OpenClash 这类还要另外的内核。
+用途：固件刷好之后想补装/换版本，不用重新编译整包；也可以拿单个 ipk 装到别的同架构（`ramips/mt7621`）机器上。注意 `base` 那类里是内核模块，跨内核版本装会失败，别乱拷。
 
 ### 默认地址 / WiFi / 主题
 
