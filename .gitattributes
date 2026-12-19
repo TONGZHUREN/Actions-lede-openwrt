@@ -1,1 +1,11 @@
 * -text
+
+# 我们自己维护的脚本 / 配置 / 工作流一律 LF，防止在 Windows 上编辑后带回 CRLF
+# （CRLF 会让 Linux runner 上的 bash 报 set: -: invalid option / $'\r': command not found）
+/diy*.sh              text eol=lf
+/configs/*            text eol=lf
+/integration/**       text eol=lf
+/backup/**            text eol=lf
+/.github/workflows/*  text eol=lf
+/README.md            text eol=lf
+/更新说明.md           text eol=lf
