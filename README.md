@@ -33,6 +33,71 @@
 **N1 旁路由要点**：`10.10.10.120`，网关/DNS 指向 `10.10.10.1`；同样停 WAN、关 DHCP/RA/IPv6、LAN 开 `masquerade`。**无线不编译**：`diy-n1.sh` 会把 `target/linux/amlogic/image/mesongx.mk` 里 `phicomm_n1` 的 `DEVICE_PACKAGES` 重写成只留 `kmod-phy-realtek`，剔掉 `kmod-brcmfmac`、`brcmfmac-firmware-43455-sdio-phicomm-n1`、`wpad-openssl`；`configs/n1.config` 里再用 `is not set` 兜一层。所以固件里没有 wireless 菜单、也没有 hostapd/wpad，省体积也少攻击面。**要让全网都走 N1**，在主路由 `10.10.10.1` 的 DHCP 设置里把「网关」和「DNS」都发 `10.10.10.120`，客户端重新拿一次租约即可；只改单机网关则是分流模式。
 
 ## 当前各机插件（实际编进固件的）
+### 全部插件总览（仓库里出现过的每一个包）
+
+图例：**✓** 真正编进固件；**注释** 写在清单里但被 `#` 关掉（想启用就取消注释）；**关** 在 `configs/*-disable.list` 里被强制 `is not set`；**—** 该机清单里没出现。体积是含依赖后的压缩量级。
+
+#### 主题与界面
+
+| 包名 | 作用 | 量级 | B70 | N1 | 歌华链 | K2P | TR3000 |
+|---|---|---|---|---|---|---|---|
+| `luci-theme-argon` | 统一默认主题，五个 DIY 脚本都把 LuCI 默认指向它 | ~600KB | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `luci-app-argon-config` | Argon 设置页（配色、模糊、圆角） | ~50KB | ✓ | ✓ | ✓ | — | ✓ |
+| `luci-theme-bootstrap` | LuCI 兜底主题，随 `luci` 元包自动带 | ~400KB | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `luci-theme-neobird` | 第三方主题（源码随工作流克隆进 `package/`） | ~500KB | 注释 | ✓ | 注释 | 注释 | 注释 |
+| `luci-theme-netgear` | 第三方主题 | ~600KB | 注释 | ✓ | 注释 | 注释 | 注释 |
+| `luci-theme-edge` | 第三方主题 | ~500KB | 注释 | ✓ | 注释 | 注释 | 注释 |
+| `luci-theme-design` + `luci-app-design-config` | 上游默认设计主题 | ~1MB | 关 | — | 关 | 关 | 关 |
+
+#### 代理与分流
+
+| 包名 | 作用 | 量级 | B70 | N1 | 歌华链 | K2P | TR3000 |
+|---|---|---|---|---|---|---|---|
+| `luci-app-passwall` | PassWall 前端（本仓库主力代理方案） | 本体 ~1MB | ✓ | ✓ | ✓ | — | 注释 |
+| `xray-core` | PassWall 带的代理内核，ssr-plus 复用同一份 | 压缩后 ~10MB | ✓ | ✓ | ✓ | 关 | 关 |
+| `luci-app-ssr-plus` | ssr-plus 前端 | 本体 ~500KB | ✓ | — | 关 | 关 | 注释 |
+| `luci-i18n-ssr-plus-zh-cn` | ssr-plus 中文语言包 | ~50KB | ✓ | — | 关 | 关 | 注释 |
+| `luci-app-openclash` + `openclash` | OpenClash 前端（内核不打包，首次进页面在线更新） | 压缩后 ~7.75MB | 注释 | ✓ | 关 | 关 | ✓ |
+| `luci-compat` | 老版 LuCI 兼容层，PassWall / OpenClash / ssr-plus 的界面依赖 | ~60KB | ✓ | ✓ | ✓ | — | ✓ |
+
+#### 网络与运维
+
+| 包名 | 作用 | 量级 | B70 | N1 | 歌华链 | K2P | TR3000 |
+|---|---|---|---|---|---|---|---|
+| `luci-app-mwan3` | 多 WAN 负载均衡 / 故障切换 | ~400KB | ✓ | — | ✓ | ✓ | ✓ |
+| `luci-app-upnp` | UPnP / NAT-PMP 端口自动映射 | ~100KB | ✓ | — | ✓ | ✓ | ✓ |
+| `luci-app-ddns` | 动态域名（DDNS） | ~300KB | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `luci-app-ttyd` | 网页终端 | ~100KB | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `luci-app-statistics` | 流量 / CPU 图表（collectd + rrdtool） | ~1MB | 注释 | ✓ | — | 注释 | 注释 |
+| `luci-app-sqm` | 智能队列限速（SQM） | ~200KB | — | — | — | 注释 | 注释 |
+| `luci-app-wol` + `wol` + `etherwake` | 网络唤醒 | ~100KB | 关 | 注释 | 关 | 关 | 关 |
+| `luci-app-turboacc` | 软件流量分载，和透明代理容易打架 | ~200KB | 关 | — | 关 | 关 | 关 |
+| `luci-app-nlbwmon` | 每设备带宽统计 | ~200KB | 关 | — | 关 | 关 | 关 |
+| `luci-app-accesscontrol` | 上网时间控制 | ~100KB | 关 | — | 关 | 关 | 关 |
+| `luci-app-arpbind` | IP/MAC 绑定 | ~50KB | 关 | — | 关 | 关 | 关 |
+| `luci-app-autoreboot` | 定时重启 | ~50KB | 关 | — | 关 | 关 | 关 |
+| `luci-app-filetransfer` | LuCI 内传文件 | ~100KB | 关 | — | 关 | 关 | 关 |
+
+#### 存储与共享
+
+| 包名 | 作用 | 量级 | B70 | N1 | 歌华链 | K2P | TR3000 |
+|---|---|---|---|---|---|---|---|
+| `kmod-usb3` / `kmod-usb-storage` / `kmod-fs-ext4` / `block-mount` | USB 3.0 + U 盘挂载四件套 | ~500KB | ✓ | — | ✓ | — | — |
+| `luci-app-diskman` | 磁盘管理（连带 parted / e2fsprogs） | ~300KB | 注释 | 注释 | — | 注释 | 注释 |
+| `luci-app-vsftpd` + `vsftpd` | FTP 服务器（按要求已去掉） | ~300KB | 关 | — | 关 | 关 | 关 |
+| `luci-app-vlmcsd` + `vlmcsd` | KMS 激活服务器（按要求已去掉） | ~200KB | 关 | — | 关 | 关 | 关 |
+| samba4 / ksmbd | 共享盘（讨论过，最终没加） | ~3MB | — | — | — | — | — |
+
+#### 系统与基础
+
+| 包名 | 作用 | 量级 | B70 | N1 | 歌华链 | K2P | TR3000 |
+|---|---|---|---|---|---|---|---|
+| `luci`（元包） | 自动带 `luci-mod-admin-full`、`luci-app-firewall`、`luci-proto-ppp`、`luci-theme-bootstrap`、`uhttpd` | ~5MB | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `luci-i18n-base-zh-cn` | LuCI 中文界面，`CONFIG_LUCI_LANG_zh_Hans=y` 自动带 | ~300KB | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `u-boot-phicomm-n1` | N1 专用 U-Boot | ~200KB | — | ✓ | — | — | — |
+
+**计数**：B70 10 个、N1 11 个、歌华链 8 个、K2P 5 个、TR3000 8 个（均为 `configs/*-packages.list` 里的有效行，不含自动依赖；基础 LuCI 由 `configs/*.config` 的 `CONFIG_PACKAGE_luci=y` 带进来）。
+
 
 ### B70（10 个）
 
@@ -77,6 +142,20 @@ N1 是 2GB RAM / 8GB eMMC，rootfs 分区 2GB，空间不受限，所以主题�
 `luci-theme-argon`、`luci-app-ttyd`、`luci-app-upnp`、`luci-app-mwan3`、`luci-app-ddns`
 
 16MB flash，镜像上限 15744k，只放 LuCI 中文 + 上面几个小插件；**PassWall / OpenClash 根本装不下**（光 xray 核心就超整个 flash）。
+
+### Cudy TR3000 v1（8 个）
+
+| 插件 | 作用 |
+|---|---|
+| `luci-theme-argon` / `luci-app-argon-config` | 主题与设置 |
+| `luci-compat` | 兼容层 |
+| `luci-app-openclash` | OpenClash 前端，Meta 内核**不打包**，首次进页面「内核更新」下载一次到 `/etc/openclash/core` |
+| `luci-app-ttyd` | 网页终端 |
+| `luci-app-upnp` | UPnP 端口映射 |
+| `luci-app-mwan3` | 多 WAN 负载均衡 |
+| `luci-app-ddns` | 动态域名 |
+
+128MB NAND、ubi 64MB，工作流把 `sysupgrade.bin` 上限卡在 60MB。PassWall / ssr-plus / wol / diskman / sqm / statistics 都在 `configs/tr3000-packages.list` 里注释备着，取消注释即可加（`xray-core` 一并放开）。
 
 ## 插件候选清单（想加什么从这里挑）
 
