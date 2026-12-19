@@ -23,7 +23,7 @@
 | 歌华链 GHL-R-001（**主路由**） | `build-lede-gehua.yml` | `configs/gehua.config` | `configs/gehua-packages.list` | `diy-gehua.sh` | `192.168.2.1`，自带 DHCP（池 `.100`-`.249`） | `LEDE` | `*sysupgrade.bin` | 32448k |
 | 斐讯 K2P（**主路由**，精简） | `build-lede-k2p.yml` | `configs/k2p.config` | `configs/k2p-packages.list` | `diy-k2p.sh` | `192.168.2.1`，自带 DHCP（池 `.100`-`.249`） | `LEDE` | `*sysupgrade.bin` | 15744k |
 | Cudy TR3000 v1（128MB） | `build-lede-tr3000.yml` | `configs/tr3000.config` | `configs/tr3000-packages.list` | `diy-tr3000.sh` | `192.168.2.1`（主路由） | `LEDE` | `*sysupgrade.bin` | 61440k（自设 60MB） |
-| 斐讯 E1（**AP 模式**） | `build-lede-e1.yml` | `configs/e1.config` | `configs/e1-packages.list` | `diy-e1.sh` | `10.10.10.10`，同网段、关 DHCP（由主路由 `10.10.10.1` 分配） | `14*105` / `1478963250` | `*sysupgrade.bin`（K2 硬件通用） | 7872k |
+| 斐讯 E1（**AP 模式**） | `build-lede-e1.yml` | `configs/e1.config` | `configs/e1-packages.list` | `diy-e1.sh` | `10.10.10.120`，同网段、关 DHCP（由主路由 `10.10.10.1` 分配） | `14*105` / `1478963250` | `*sysupgrade.bin`（K2 硬件通用） | 7872k |
 
 六者的并发组、缓存键、Artifact 名分开，可同时触发。定时错峰：B70 06:00、N1 06:10、歌华链 06:20、K2P 06:30、TR3000 06:40、E1 06:50（北京时间，每周日，每台间隔 10 分钟）。
 
@@ -35,7 +35,7 @@
 
 **N1 旁路由要点**：`10.10.10.120`，网关/DNS 指向 `10.10.10.1`；同样停 WAN、关 DHCP/RA/IPv6、LAN 开 `masquerade`。**无线不编译**：`diy-n1.sh` 会把 `target/linux/amlogic/image/mesongx.mk` 里 `phicomm_n1` 的 `DEVICE_PACKAGES` 重写成只留 `kmod-phy-realtek`，剔掉 `kmod-brcmfmac`、`brcmfmac-firmware-43455-sdio-phicomm-n1`、`wpad-openssl`；`configs/n1.config` 里再用 `is not set` 兜一层。所以固件里没有 wireless 菜单、也没有 hostapd/wpad，省体积也少攻击面。**要让全网都走 N1**，在主路由 `10.10.10.1` 的 DHCP 设置里把「网关」和「DNS」都发 `10.10.10.120`，客户端重新拿一次租约即可；只改单机网关则是分流模式。
 
-**斐讯 E1 说明**：E1 是无线扩展器（MT7620A + MT7612EN、64MB RAM、8MB flash、只有 1 个百兆网口），LEDE 里没有独立 target，硬件和斐讯 K2 一样，所以用 `phicomm_psg1218b`（K2 家族，镜像上限 7872k）编译，Breed 里刷 `sysupgrade.bin`。出厂即 **AP 模式**：`10.10.10.10` 同网段（主路由 `10.10.10.1`）、WAN 接口删除（唯一网口当 LAN）、DHCP 服务关闭（地址由主路由 `10.10.10.1` 分配）、无线 `14*105` / `1478963250`（WPA2-PSK/CCMP，2.4G 和 5G 同名同密）、主题用 bootstrap（8MB 放不下 Argon）、不装任何插件。地址 `.10` 故意留在主路由 DHCP 池（一般 `.100` 起）之外，不会和租约撞车。**插上网线就能用**：不用动主路由，E1 起来就是一个同网段的 AP，WiFi 直接连 `14*105`。
+**斐讯 E1 说明**：E1 是无线扩展器（MT7620A + MT7612EN、64MB RAM、8MB flash、只有 1 个百兆网口），LEDE 里没有独立 target，硬件和斐讯 K2 一样，所以用 `phicomm_psg1218b`（K2 家族，镜像上限 7872k）编译，Breed 里刷 `sysupgrade.bin`。出厂即 **AP 模式**：`10.10.10.120` 同网段（主路由 `10.10.10.1`）、WAN 接口删除（唯一网口当 LAN）、DHCP 服务关闭（地址由主路由 `10.10.10.1` 分配）、无线 `14*105` / `1478963250`（WPA2-PSK/CCMP，2.4G 和 5G 同名同密）、主题用 bootstrap（8MB 放不下 Argon）、不装任何插件。地址 `.120` 不在主路由 DHCP 池（`.200`-`.249`）里，不会和租约撞车。**插上网线就能用**：不用动主路由，E1 起来就是一个同网段的 AP，WiFi 直接连 `14*105`。
 
 ## 当前各机插件（实际编进固件的）
 ### 全部插件总览（仓库里出现过的每一个包）

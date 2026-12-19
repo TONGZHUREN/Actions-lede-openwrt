@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================================================
 # 斐讯 E1（K2 硬件）【AP 模式】构建前自定义
-#   - 管理地址 10.10.10.10，和主路由 10.10.10.1 同网段
+#   - 管理地址 10.10.10.120，和主路由 10.10.10.1 同网段
 #   - 不做路由：删掉 WAN，LAN 当交换口，DHCP 服务关闭（由主路由发地址）
 #   - 无线：SSID `14*105`，密码 `1478963250`，WPA2-PSK(CCMP)，2.4G + 5G 都开
 #   - root 密码 password（和其他几台统一）
@@ -9,13 +9,13 @@
 # ============================================================================
 set -e
 
-echo "==> 默认管理地址改为 10.10.10.10（AP 模式）"
+echo "==> 默认管理地址改为 10.10.10.120（AP 模式）"
 gen="package/base-files/files/bin/config_generate"
 if [ ! -f "$gen" ]; then
   echo "错误：找不到 $gen"
   exit 1
 fi
-sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"10.10.10.10"/' "$gen"
+sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"10.10.10.120"/' "$gen"
 if grep -q 'ipaddr:-"10\.10\.10\.10"' "$gen"; then
   echo "    OK"
 else
@@ -45,12 +45,12 @@ THEMEEOF
 chmod +x files/etc/uci-defaults/99-default-theme
 echo "    已写入 files/etc/uci-defaults/99-default-theme"
 
-echo "==> 写入 AP 模式出厂配置（10.10.10.10、无 WAN、关 DHCP、无线 14*105）"
+echo "==> 写入 AP 模式出厂配置（10.10.10.120、无 WAN、关 DHCP、无线 14*105）"
 cat > files/etc/uci-defaults/97-ap-mode <<'APEOF'
 # ============ 斐讯 E1 AP 模式出厂配置 ============
 # 拓扑：主路由 10.10.10.1（拨号 + DHCP）── 交换机/主路由 LAN ── E1 唯一的网口
 # E1 只当 AP + 交换机用：同网段、不路由、不发 DHCP，客户端由主路由分配地址。
-# 管理地址 10.10.10.10（主路由 DHCP 池一般是 10.10.10.100 起，.10 不会被分出去）
+# 管理地址 10.10.10.120（主路由 DHCP 池 .200-.249，.120 不在池内，不会被租出去）
 
 # --- 1. 删掉 WAN / WAN6，E1 只有一个口，全部当 LAN ---
 uci -q delete network.wan 2>/dev/null || true
@@ -58,7 +58,7 @@ uci -q delete network.wan6 2>/dev/null || true
 
 # --- 2. LAN：同网段静态地址，网关和 DNS 指主路由 ---
 uci -q set network.lan.proto='static'
-uci -q set network.lan.ipaddr='10.10.10.10'
+uci -q set network.lan.ipaddr='10.10.10.120'
 uci -q set network.lan.netmask='255.255.255.0'
 uci -q set network.lan.gateway='10.10.10.1'
 uci -q set network.lan.dns='10.10.10.1'
@@ -147,7 +147,7 @@ uci -q commit firewall
 exit 0
 APEOF
 chmod +x files/etc/uci-defaults/97-ap-mode
-echo "    已写入 97-ap-mode（10.10.10.10、删 WAN、关 DHCP、SSID 14*105 / WPA2 密码 1478963250）"
+echo "    已写入 97-ap-mode（10.10.10.120、删 WAN、关 DHCP、SSID 14*105 / WPA2 密码 1478963250）"
 
 echo "==> 校验：无线 SSID / 加密写在脚本里了"
 if grep -q "ssid='14\*105'" files/etc/uci-defaults/97-ap-mode && \
