@@ -319,7 +319,7 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           歌华链 GHL-R-001（GH-A1）固件，ramips/mt7621，squashfs。MT7603E 2.4G + MT7612E 5G + USB3.0。
 
-          - 默认地址：http://192.168.2.5（和 B70 .1、N1 .2 错开，插进现有网络不会抢地址）
+          - 默认地址：http://192.168.2.1（主路由：WAN 拨号 + DHCP 池 192.168.2.100-249 + 无线 LEDE）
           - 默认 WiFi：LEDE，无密码（首次登录后请自行设置加密）
           - 默认主题：Argon
           - 内置：PassWall + mwan3 + TTYD + DDNS + UPnP + WOL + 流量统计 + DiskMan
@@ -329,7 +329,7 @@ jobs:
 
           刷机：这台只产出 sysupgrade.bin（ramips 默认不带 factory.bin），Breed 控制台直接刷它；
           已在用本固件的，LuCI 里升级同一个文件。
-          想拿它替掉 B70 当主路由：改 diy-gehua.sh 里的 192.168.2.5 → 192.168.2.1，重新编译一次。
+          PPPoE 拨号：网络 → 接口 → WAN 把协议改成 pppoe 填宽带账号。N1 是唯一还留在旁路由模式的设备（10.10.10.120）。
           EOF
           # 建 release 走 REST API + 重试：失败时把响应体打出来，便于判断是权限不足还是别的原因
           ok=""
@@ -354,3 +354,4 @@ jobs:
           fi
           echo "release id=$(jq -r '.id' "$RUNNER_TEMP/rel.json") tag=$tag"
           gh release upload "$tag" ./* --clobber --repo "$GITHUB_REPOSITORY"
+

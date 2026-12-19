@@ -3,16 +3,16 @@
 # 由 workflow 的 "DIY script" 步骤在 make defconfig 之前执行
 set -e
 
-# 默认 192.168.2.5：和 B70(.1)、N1(.2) 错开，直接插到现有网络里也不会抢地址。
-# 如果拿它替掉 B70 当主路由，把下面两处改成 192.168.2.1。
-echo "==> 默认管理地址改为 192.168.2.5"
+# 默认 192.168.2.1：这台当主路由用（WAN 拨号 + DHCP + 无线 LEDE）。
+# N1 是唯一的旁路由（10.10.10.120），其余设备都是 192.168.2.1 主路由，别插同一个网里。
+echo "==> 默认管理地址改为 192.168.2.1"
 gen="package/base-files/files/bin/config_generate"
 if [ ! -f "$gen" ]; then
   echo "错误：找不到 $gen"
   exit 1
 fi
-sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"192.168.2.5"/' "$gen"
-if grep -q 'ipaddr:-"192\.168\.2\.5"' "$gen"; then
+sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"192.168.2.1"/' "$gen"
+if grep -q 'ipaddr:-"192\.168\.2\.1"' "$gen"; then
   echo "    OK"
 else
   echo "错误：config_generate 里的默认 IP 没替换成功，上游写法可能变了"
@@ -69,5 +69,57 @@ exit 0
 EOF
 chmod +x files/etc/uci-defaults/99-default-theme
 echo "    bootstrap 保留为兜底主题"
+
+echo "==> 写入主路由出厂配置（192.168.2.1，WAN 拨号 + DHCP + 无线 LEDE）"
+mkdir -p files/etc/uci-defaults
+cat > files/etc/uci-defaults/97-main-router <<'EOF'
+# ============ 主路由出厂配置 ============
+# WAN 接光猫（默认 DHCP，PPPoE 后台改），LAN 192.168.2.1，自己发 DHCP，无线 LEDE
+# 从旧固件（192.168.2.5 之类）升级上来也会被这个脚本纠正
+
+uci -q set network.lan.proto='static'
+uci -q set network.lan.ipaddr='192.168.2.1'
+uci -q set network.lan.netmask='255.255.255.0'
+uci -q delete network.lan.gateway 2>/dev/null || true
+uci -q delete network.lan.dns 2>/dev/null || true
+uci -q set network.lan.peerdns='1'
+uci -q delete network.lan.ipv6 2>/dev/null || true
+uci -q set network.lan.force_link='1'
+
+uci -q set network.wan.proto='dhcp'
+uci -q delete network.wan.disabled 2>/dev/null || true
+uci -q set network.wan.peerdns='1'
+if uci -q get network.wan6 >/dev/null 2>&1; then
+  uci -q set network.wan6.proto='dhcpv6'
+fi
+
+uci -q set dhcp.lan.ignore='0'
+uci -q set dhcp.lan.start='100'
+uci -q set dhcp.lan.limit='150'
+uci -q set dhcp.lan.leasetime='12h'
+uci -q delete dhcp.lan.dhcp_option 2>/dev/null || true
+
+uci -q set firewall.@zone[0].masquerade='0'
+uci -q set firewall.@zone[0].mtu_fix='0'
+uci -q set firewall.@zone[1].masquerade='1'
+uci -q set firewall.@zone[1].mtu_fix='1'
+
+uci -q commit network
+uci -q commit dhcp
+uci -q commit firewall
+
+for r in radio0 radio1 radio2; do
+  uci -q set wireless.$r.disabled='0'
+done
+for i in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\(default_[A-Za-z0-9_]*\)=.*/\1/p'); do
+  uci -q set wireless.$i.disabled='0'
+  uci -q set wireless.$i.ssid='LEDE'
+done
+uci -q commit wireless || true
+
+exit 0
+EOF
+chmod +x files/etc/uci-defaults/97-main-router
+echo "    已写入 97-main-router（192.168.2.1、WAN DHCP、DHCP 池 .100-.249、WAN 侧 NAT、无线 SSID=LEDE）"
 
 echo "==> diy-gehua.sh 完成"

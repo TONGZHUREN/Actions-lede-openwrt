@@ -322,7 +322,7 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           斐讯 K2P 最精简固件，ramips/mt7621，squashfs。16MB flash / 128MB RAM。
 
-          - 默认地址：http://192.168.2.6（和 B70 .1、N1 .2、歌华链 .5 错开）
+          - 默认地址：http://192.168.2.1（主路由：WAN 拨号 + DHCP 池 192.168.2.100-249 + 无线 LEDE）
           - 默认 WiFi：LEDE，无密码（首次登录后请自行设置加密）
           - 默认主题：Argon
           - 只带 LuCI 中文 + Argon，没有代理、没有 FTP/KMS/网络唤醒
@@ -356,3 +356,4 @@ jobs:
           fi
           echo "release id=$(jq -r '.id' "$RUNNER_TEMP/rel.json") tag=$tag"
           gh release upload "$tag" ./* --clobber --repo "$GITHUB_REPOSITORY"
+

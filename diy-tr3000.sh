@@ -3,8 +3,8 @@
 # 由 workflow 的 "DIY script" 步骤在 make defconfig 之前执行
 set -e
 
-# 默认 192.168.2.1：这台当主路由用（拨号 + DHCP + WiFi）。B70/N1 是 10.10.10.x 旁路由，
-# 歌华链(.5)、K2P(.6) 都挂在 192.168.2.x 的其他地址上，不会撞。
+# 默认 192.168.2.1：这台当主路由用（拨号 + DHCP + WiFi）。
+# N1 是唯一的旁路由（10.10.10.120）；B70、歌华链、K2P 也都是 192.168.2.1，别同时接同一个网里。
 echo "==> 默认管理地址改为 192.168.2.1"
 gen="package/base-files/files/bin/config_generate"
 if [ ! -f "$gen" ]; then

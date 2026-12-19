@@ -20,11 +20,13 @@
 |---|---|---|---|---|---|---|---|---|
 | 极路由 B70（**主路由**） | `build-lede.yml` | `configs/lede.config` | `configs/packages.list` | `diy.sh` | `192.168.2.1`，自带 DHCP（池 `.100`-`.249`） | `LEDE` | `*factory.bin` / `*sysupgrade.bin` + 插件包 | 32768k |
 | 斐讯 N1（**旁路由**） | `build-lede-n1.yml` | `configs/n1.config` | `configs/n1-packages.list` | `diy-n1.sh` | `10.10.10.120`，网关/DNS `10.10.10.1` | **不编译无线** | `*sysupgrade.img.gz` | 无（2GB rootfs） |
-| 歌华链 GHL-R-001 | `build-lede-gehua.yml` | `configs/gehua.config` | `configs/gehua-packages.list` | `diy-gehua.sh` | `192.168.2.5` | `LEDE` | `*sysupgrade.bin` | 32448k |
-| 斐讯 K2P（精简） | `build-lede-k2p.yml` | `configs/k2p.config` | `configs/k2p-packages.list` | `diy-k2p.sh` | `192.168.2.6` | `LEDE` | `*sysupgrade.bin` | 15744k |
+| 歌华链 GHL-R-001（**主路由**） | `build-lede-gehua.yml` | `configs/gehua.config` | `configs/gehua-packages.list` | `diy-gehua.sh` | `192.168.2.1`，自带 DHCP（池 `.100`-`.249`） | `LEDE` | `*sysupgrade.bin` | 32448k |
+| 斐讯 K2P（**主路由**，精简） | `build-lede-k2p.yml` | `configs/k2p.config` | `configs/k2p-packages.list` | `diy-k2p.sh` | `192.168.2.1`，自带 DHCP（池 `.100`-`.249`） | `LEDE` | `*sysupgrade.bin` | 15744k |
 | Cudy TR3000 v1（128MB） | `build-lede-tr3000.yml` | `configs/tr3000.config` | `configs/tr3000-packages.list` | `diy-tr3000.sh` | `192.168.2.1`（主路由） | `LEDE` | `*sysupgrade.bin` | 61440k（自设 60MB） |
 
 五者的并发组、缓存键、Artifact 名分开，可同时触发。定时错峰：B70 07:00、N1 07:10、歌华链 07:20、K2P 07:30、TR3000 07:40（北京时间，每周日）。
+
+> **地址规划**：除 N1（旁路由 `10.10.10.120`）外，B70 / 歌华链 / K2P / TR3000 全部是 **`192.168.2.1` 主路由**模式（WAN 拨号 + DHCP 池 `192.168.2.100`-`192.168.2.249` + 无线 `LEDE`）。地址统一意味着**不要把它们同时接进同一个二层网络**，换机器的时候只留一台在线。
 
 **B70 主路由要点**：WAN 接光猫、默认 `proto=dhcp`（PPPoE 请在后台把协议改成 pppoe 并填账号）、LAN `192.168.2.1/24`、**自己发 DHCP**（池 `192.168.2.100`–`192.168.2.249`，租期 12h，下发的网关和 DNS 都是 `192.168.2.1`）、WAN 侧 `masquerade` + `mtu_fix`、LAN 侧不做 NAT、无线**开启**（SSID `LEDE`）。从旧旁路由版（`10.10.10.110`）升级不用清配置：`97-main-router` 会把地址改回来、删掉 LAN 上指向上游的网关和 DNS、并把射频从 `disabled` 重新打开。
 
@@ -217,12 +219,11 @@ ssh root@192.168.2.1 "opkg install --force-reinstall /tmp/bin/targets/*/*/packag
 在各自的 DIY 脚本里改，workflow 会在 `make defconfig` **之前**执行：
 | 项目 | B70（`diy.sh`） | N1（`diy-n1.sh`） | 歌华链（`diy-gehua.sh`） | K2P（`diy-k2p.sh`） | TR3000（`diy-tr3000.sh`） |
 |---|---|---|---|---|---|
-| 管理地址 | `192.168.2.1` | `10.10.10.120` | `192.168.2.5` | `192.168.2.6` | `192.168.2.1` |
-| 网关 / DNS | 它自己就是网关 | `10.10.10.1` | 上游默认 | 上游默认 | 它自己就是主路由 |
+| 管理地址 | `192.168.2.1` | `10.10.10.120` | `192.168.2.1` | `192.168.2.1` | `192.168.2.1` |
+| 网关 / DNS | 它自己就是网关 | `10.10.10.1` | 它自己就是网关 | 它自己就是网关 | 它自己就是网关 |
 | 无线 | `LEDE` | 不编译（无无线包） | `LEDE` | `LEDE` | `LEDE` |
 | 默认主题 | Argon | Argon | Argon | Argon | Argon |
-| 角色 | 主路由（拨号 + DHCP） | 旁路由（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 普通路由 | 普通路由 | 主路由（拨号 + DHCP） |
-| 角色 | 主路由（拨号 + DHCP） | 旁路由（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 普通路由 | 普通路由 | 主路由（拨号 + DHCP） |
+| 角色 | 主路由（拨号 + DHCP） | 旁路由（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 主路由（拨号 + DHCP） | 主路由（拨号 + DHCP） | 主路由（拨号 + DHCP） |
 
 脚本会校验替换是否真的命中（`config_generate` 里的默认 IP、`mac80211.sh` 里的 `ssid="LEDE"`），B70 版没命中就 `exit 1` 让构建失败——比默默编出一个 `192.168.1.1` 的固件好排查。
 
