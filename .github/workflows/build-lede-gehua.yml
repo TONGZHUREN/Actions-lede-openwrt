@@ -320,7 +320,7 @@ jobs:
           歌华链 GHL-R-001（GH-A1）固件，ramips/mt7621，squashfs。MT7603E 2.4G + MT7612E 5G + USB3.0。
 
           - 默认地址：http://192.168.2.5（和 B70 .1、N1 .2 错开，插进现有网络不会抢地址）
-          - 默认 WiFi：lede，无密码（首次登录后请自行设置加密）
+          - 默认 WiFi：LEDE，无密码（首次登录后请自行设置加密）
           - 默认主题：Argon
           - 内置：PassWall + mwan3 + TTYD + DDNS + UPnP + WOL + 流量统计 + DiskMan
           - 源码提交：$(cat source-revision.txt)

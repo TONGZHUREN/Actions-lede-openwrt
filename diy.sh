@@ -18,15 +18,15 @@ else
   exit 1
 fi
 
-echo "==> 默认 WiFi 名称改为 lede"
+echo "==> 默认 WiFi 名称改为 LEDE"
 wifi_changed=0
 for f in package/kernel/mac80211/files/lib/wifi/mac80211.sh \
          package/network/config/wifi-scripts/files/lib/wifi/mac80211.sh; do
   [ -f "$f" ] || continue
   # 新版（wifi-scripts 风格）：ssid 回落到 "LEDE"
-  sed -i -E 's/\|\|[[:space:]]*ssid="(LEDE|OpenWrt)"/|| ssid="lede"/' "$f"
+  sed -i -E 's/\|\|[[:space:]]*ssid="(LEDE|OpenWrt)"/|| ssid="LEDE"/' "$f"
   # 老版：set wireless.default_${dev}.ssid='LEDE'
-  sed -i -E "s/(\.ssid=)'(LEDE|OpenWrt)'/\1'lede'/g" "$f"
+  sed -i -E "s/(\.ssid=)'(LEDE|OpenWrt)'/\1'LEDE'/g" "$f"
   wifi_changed=1
   echo "    处理 $f"
 done
@@ -34,8 +34,8 @@ if [ "$wifi_changed" = 0 ]; then
   echo "错误：没找到 mac80211.sh，WiFi 默认名无法修改"
   exit 1
 fi
-if ! grep -rq 'lede' package/kernel/mac80211/files/lib/wifi/ 2>/dev/null; then
-  echo "警告：没在 mac80211.sh 里找到 lede 字样，可能上游改成了 board.json 下发，请检查日志"
+if ! grep -rq 'LEDE' package/kernel/mac80211/files/lib/wifi/ 2>/dev/null; then
+  echo "警告：没在 mac80211.sh 里找到 LEDE 字样，可能上游改成了 board.json 下发，请检查日志"
 fi
 
 echo "==> 默认主题设为 Argon"

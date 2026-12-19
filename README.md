@@ -20,9 +20,9 @@
 |---|---|---|---|---|---|---|---|---|
 | 极路由 B70（**旁路由**） | `build-lede.yml` | `configs/lede.config` | `configs/packages.list` | `diy.sh` | `10.10.10.110`，上行网关/DNS `10.10.10.1`，自带 DHCP | **关闭** | `*factory.bin` / `*sysupgrade.bin` | 32768k |
 | 斐讯 N1（**旁路由**） | `build-lede-n1.yml` | `configs/n1.config` | `configs/n1-packages.list` | `diy-n1.sh` | `10.10.10.120`，网关/DNS `10.10.10.1` | **不编译无线** | `*sysupgrade.img.gz` | 无（2GB rootfs） |
-| 歌华链 GHL-R-001 | `build-lede-gehua.yml` | `configs/gehua.config` | `configs/gehua-packages.list` | `diy-gehua.sh` | `192.168.2.5` | `lede` | `*sysupgrade.bin` | 32448k |
-| 斐讯 K2P（精简） | `build-lede-k2p.yml` | `configs/k2p.config` | `configs/k2p-packages.list` | `diy-k2p.sh` | `192.168.2.6` | `lede` | `*sysupgrade.bin` | 15744k |
-| Cudy TR3000 v1（128MB） | `build-lede-tr3000.yml` | `configs/tr3000.config` | `configs/tr3000-packages.list` | `diy-tr3000.sh` | `192.168.2.1`（主路由） | `lede` | `*sysupgrade.bin` | 61440k（自设 60MB） |
+| 歌华链 GHL-R-001 | `build-lede-gehua.yml` | `configs/gehua.config` | `configs/gehua-packages.list` | `diy-gehua.sh` | `192.168.2.5` | `LEDE` | `*sysupgrade.bin` | 32448k |
+| 斐讯 K2P（精简） | `build-lede-k2p.yml` | `configs/k2p.config` | `configs/k2p-packages.list` | `diy-k2p.sh` | `192.168.2.6` | `LEDE` | `*sysupgrade.bin` | 15744k |
+| Cudy TR3000 v1（128MB） | `build-lede-tr3000.yml` | `configs/tr3000.config` | `configs/tr3000-packages.list` | `diy-tr3000.sh` | `192.168.2.1`（主路由） | `LEDE` | `*sysupgrade.bin` | 61440k（自设 60MB） |
 
 五者的并发组、缓存键、Artifact 名分开，可同时触发。定时错峰：B70 07:00、N1 07:10、歌华链 07:20、K2P 07:30、TR3000 07:40（北京时间，每周日）。
 
@@ -190,13 +190,13 @@ diy.sh  diy-n1.sh  diy-gehua.sh  diy-k2p.sh
 ### 默认地址 / WiFi / 主题
 
 在各自的 DIY 脚本里改，workflow 会在 `make defconfig` **之前**执行：
-
-| 项目 | B70（`diy.sh`） | N1（`diy-n1.sh`） | 歌华链（`diy-gehua.sh`） | K2P（`diy-k2p.sh`） |
-|---|---|---|---|---|
-| 管理地址 | `10.10.10.110` | `10.10.10.120` | `192.168.2.5` | `192.168.2.6` |
-| 网关 / DNS | `10.10.10.1` | `10.10.10.1` | 上游默认 | 上游默认 |
-| 无线 | 关闭 | 不编译（无无线包） | `lede` | `lede` |
-| 默认主题 | Argon | Argon | Argon | Argon |
+| 项目 | B70（`diy.sh`） | N1（`diy-n1.sh`） | 歌华链（`diy-gehua.sh`） | K2P（`diy-k2p.sh`） | TR3000（`diy-tr3000.sh`） |
+|---|---|---|---|---|---|
+| 管理地址 | `10.10.10.110` | `10.10.10.120` | `192.168.2.5` | `192.168.2.6` | `192.168.2.1` |
+| 网关 / DNS | `10.10.10.1` | `10.10.10.1` | 上游默认 | 上游默认 | 它自己就是主路由 |
+| 无线 | 关闭 | 不编译（无无线包） | `LEDE` | `LEDE` | `LEDE` |
+| 默认主题 | Argon | Argon | Argon | Argon | Argon |
+| 旁路由 | 是（停 WAN、发 DHCP、LAN NAT、关 IPv6） | 是（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 否 | 否 | 否（拨号主路由） |
 | 旁路由 | 是（停 WAN、发 DHCP、LAN NAT、关 IPv6） | 是（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 否 | 否 |
 
 脚本会校验替换是否真的命中（`config_generate` 里的默认 IP、`mac80211.sh` 里的 `ssid="LEDE"`），B70 版没命中就 `exit 1` 让构建失败——比默默编出一个 `192.168.1.1` 的固件好排查。

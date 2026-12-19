@@ -20,13 +20,13 @@ else
   exit 1
 fi
 
-echo "==> 默认 WiFi 名称改为 lede"
+echo "==> 默认 WiFi 名称改为 LEDE"
 wifi_changed=0
 for f in package/kernel/mac80211/files/lib/wifi/mac80211.sh \
          package/network/config/wifi-scripts/files/lib/wifi/mac80211.sh; do
   [ -f "$f" ] || continue
-  sed -i -E 's/\|\|[[:space:]]*ssid="(LEDE|OpenWrt)"/|| ssid="lede"/' "$f"
-  sed -i -E "s/(\.ssid=)'(LEDE|OpenWrt)'/\1'lede'/g" "$f"
+  sed -i -E 's/\|\|[[:space:]]*ssid="(LEDE|OpenWrt)"/|| ssid="LEDE"/' "$f"
+  sed -i -E "s/(\.ssid=)'(LEDE|OpenWrt)'/\1'LEDE'/g" "$f"
   wifi_changed=1
   echo "    处理 $f"
 done
