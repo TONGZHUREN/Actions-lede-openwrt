@@ -1,0 +1,343 @@
+name: Build LEDE (Phicomm E1 AP)
+
+# 斐讯 E1 无线扩展器 = K2 硬件：ramips/mt7620，MT7620A + MT7612EN，8MB flash / 64MB RAM
+# 只做 AP：同网段 192.168.2.10、关 DHCP、SSID 14*105 / WPA2 1478963250，镜像上限 7872k
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "本次额外插件，逗号或空格分隔（注意只有 8MB flash，基本塞不下）"
+        type: string
+        required: false
+        default: ""
+      make_release:
+        description: "编译完成后发布 Release"
+        type: boolean
+        default: true
+  schedule:
+    - cron: "50 22 * * 6"   # UTC 周六 22:50 = 北京时间 周日 06:50
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lede-e1-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TARGET_HINT: phicomm-e1
+  CONFIG_FILE: configs/e1.config
+  PKG_FILE: configs/e1-packages.list
+  DISABLE_FILE: configs/e1-disable.list
+  DIY_SCRIPT: diy-e1.sh
+
+jobs:
+  build:
+    name: Compile Phicomm E1 (AP mode) firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler \
+            fastjar file flex g++-multilib gawk gcc-multilib gettext genisoimage \
+            git gperf help2man intltool jq libc6-dev-i386 libelf-dev libfuse-dev \
+            libglib2.0-dev libgmp-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses-dev libnsl-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool llvm ninja-build p7zip-full patch pkgconf python3 python3-dev \
+            python3-pyelftools python3-setuptools qemu-utils rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs unzip wget xmlto xxd \
+            xz-utils zlib1g-dev zstd
+          sudo apt-get clean
+
+      - name: Prepare feeds
+        run: |
+          set -euo pipefail
+          # 精简版不引入第三方源；feeds.conf.extra 存在也不合并
+          if [ -f feeds.conf.extra ]; then
+            echo "跳过 feeds.conf.extra（E1 只是 AP，不需要第三方插件）"
+          fi
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Load device config
+        run: |
+          if [ -f "$CONFIG_FILE" ]; then
+            echo "使用 $CONFIG_FILE"
+            cp "$CONFIG_FILE" .config
+          else
+            echo "未找到 $CONFIG_FILE，使用内置 Phicomm E1(K2) 配置"
+            cat > .config <<'EOF'
+          CONFIG_TARGET_ramips=y
+          CONFIG_TARGET_ramips_mt7620=y
+          CONFIG_TARGET_ramips_mt7620_DEVICE_phicomm_psg1218b=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_TARGET_ROOTFS_TARGZ=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_LUCI_LANG_zh_Hans=y
+          EOF
+          fi
+
+      - name: Apply package selection
+        env:
+          EXTRA_PACKAGES: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          {
+            if [ -f "$PKG_FILE" ]; then sed -e 's/#.*//' "$PKG_FILE"; fi
+            printf '%s\n' "$EXTRA_PACKAGES" | tr ',;' '\n\n'
+          } | tr -d ' \t\r' | sed -E -e 's/=(y|m)$//' -e '/^$/d' | sort -u > /tmp/requested.txt
+
+          echo "本次请求的插件："
+          cat /tmp/requested.txt || true
+          while read -r pkg; do
+            [ -z "$pkg" ] && continue
+            case "$pkg" in
+              CONFIG_*) echo "$pkg=y" >> .config ;;
+              *)        echo "CONFIG_PACKAGE_${pkg}=y" >> .config ;;
+            esac
+          done < /tmp/requested.txt
+
+      - name: DIY script
+        run: |
+          if [ -f "$DIY_SCRIPT" ]; then bash "$DIY_SCRIPT"; else echo "没有 $DIY_SCRIPT，跳过"; fi
+
+      - name: Finalize config
+        run: |
+          set -euo pipefail
+          make defconfig
+          # 基线清理：上游 include/target.mk 的 DEFAULT_PACKAGES.router 会默认塞一批插件
+          # （ssr-plus + xray 等，单个就十几 MB）。清单在 configs/e1-disable.list，自己可改。
+          # 规则：只要某个包出现在本次请求清单里（e1-packages.list 或页面 packages 输入），
+          # 就算在 disable 清单里也保留 —— 装什么完全由你决定。
+          if [ -f "$DISABLE_FILE" ]; then
+            echo "使用 $DISABLE_FILE 清理上游默认插件"
+            grep -v '^[[:space:]]*#' "$DISABLE_FILE" | tr -d ' \t\r' | sed '/^$/d' | sort -u > /tmp/disable.txt
+          else
+            echo "未找到 $DISABLE_FILE，使用内置清理清单"
+            printf '%s\n' luci-app-ssr-plus xray-core luci-i18n-ssr-plus-zh-cn \
+              luci-app-openclash openclash luci-app-passwall \
+              luci-app-vsftpd vsftpd luci-app-vlmcsd vlmcsd luci-app-wol wol etherwake \
+              luci-app-filetransfer luci-app-nlbwmon luci-app-accesscontrol luci-app-turboacc \
+              luci-app-arpbind luci-app-autoreboot luci-app-ddns luci-app-upnp luci-app-mwan3 \
+              luci-app-ttyd luci-app-sqm luci-app-statistics luci-app-diskman \
+              luci-theme-argon luci-app-argon-config luci-theme-design luci-app-design-config > /tmp/disable.txt
+          fi
+          while read -r p; do
+            [ -z "$p" ] && continue
+            if grep -qxF "$p" /tmp/requested.txt; then
+              echo "  ! $p 在你的请求清单里，保留"
+              continue
+            fi
+            sed -i "/^CONFIG_PACKAGE_${p}=/d" .config
+            echo "# CONFIG_PACKAGE_${p} is not set" >> .config
+          done < /tmp/disable.txt
+          make defconfig
+          echo "已按 $DISABLE_FILE 关掉上游默认插件"
+          for must in luci-base luci-i18n-base-zh-cn; do
+            if grep -qxF "CONFIG_PACKAGE_${must}=y" .config; then
+              echo "  ✓ ${must} 已启用"
+            else
+              echo "  ✗ ${must} 没有进入配置"
+            fi
+          done
+          # 无线是这台唯一的用途，hostapd/wpad 必须有；没有就直接失败，别编出一个不能发 WiFi 的固件
+          if grep -qE '^CONFIG_PACKAGE_(wpad|hostapd)' .config; then
+            echo "  ✓ 无线守护进程：$(grep -E '^CONFIG_PACKAGE_(wpad|hostapd)[^=]*=y' .config | tr '\n' ' ')"
+          else
+            echo "::error::配置里没有任何 wpad / hostapd 包，E1 编出来不会有 WiFi"
+            exit 1
+          fi
+          cp .config "config.effective-${{ env.TARGET_HINT }}.config"
+          missing=""
+          while read -r pkg; do
+            [ -z "$pkg" ] && continue
+            if [[ "$pkg" == CONFIG_* ]]; then key="$pkg"; else key="CONFIG_PACKAGE_$pkg"; fi
+            if grep -qxF "${key}=y" .config || grep -qxF "${key}=m" .config; then
+              echo "  ✓ ${key}=y"
+            else
+              echo "  ✗ ${key} 未生效"
+              missing="$missing $key"
+            fi
+          done < /tmp/requested.txt
+          if [ -n "$missing" ]; then
+            {
+              echo "### 以下插件未进入配置"
+              echo '```'
+              echo "$missing" | tr ' ' '\n' | sed '/^$/d'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Cache downloads
+        uses: actions/cache@v6
+        with:
+          path: dl
+          key: lede-dl-${{ env.TARGET_HINT }}-${{ github.run_id }}
+          restore-keys: |
+            lede-dl-${{ env.TARGET_HINT }}-
+            lede-dl-ramips-
+
+      - name: Download sources
+        env:
+          CURL_OPTIONS: --speed-limit 1024 --speed-time 60
+        run: |
+          for goal in tools/flock/compile tools/download toolchain/download package/download target/download; do
+            make -j"$(nproc)" "$goal" || make -j1 V=s "$goal"
+          done
+
+      - name: Build firmware
+        run: |
+          make -j"$(( $(nproc) * 2 + 2 ))" || make -j1 V=s
+
+      - name: Verify and collect images
+        run: |
+          set -euo pipefail
+          images=$(dirname "$(find bin/targets -name profiles.json -print -quit)")
+          echo "images dir: $images"
+          (cd "$images" && sha256sum -c sha256sums)
+          mkdir -p firmware
+          cp "$images"/profiles.json "$images"/config.buildinfo "$images"/feeds.buildinfo \
+             "$images"/version.buildinfo firmware/ 2>/dev/null || true
+          find "$images" -maxdepth 1 -type f \
+            \( -name '*.bin' -o -name '*.itb' -o -name '*.img.gz' -o -name '*.tar.gz' \
+               -o -name '*.manifest' -o -name '*.trx' \) \
+            -exec cp {} firmware/ \;
+          git rev-parse HEAD > firmware/source-revision.txt
+          cp "config.effective-${{ env.TARGET_HINT }}.config" firmware/
+          (cd firmware && sha256sum ./* > ../sha256sums)
+          mv sha256sums firmware/
+          ls -lh firmware
+          bin=$(find firmware -name '*sysupgrade.bin' -print -quit || true)
+          if [ -z "$bin" ]; then
+            echo "::error::没有生成 sysupgrade.bin —— 镜像超出 7872k 上限，被 check-size 拦下了。往上翻 'Image file ... is too big' 那行看实际体积，再从 configs/e1-disable.list 多关掉几个包（或去掉 CONFIG_LUCI_LANG_zh_Hans）重跑。"
+            exit 1
+          fi
+          size=$(stat -c%s "$bin")
+          echo "sysupgrade.bin = $size 字节，上限 8060928 字节（7872k）"
+          if [ "$size" -gt 8060928 ]; then
+            echo "::error::sysupgrade.bin 超过 E1 的 8MB flash 上限，刷不进去"
+            exit 1
+          fi
+          {
+            echo "### 固件"
+            echo '```'
+            ls -1 *.bin *.itb 2>/dev/null || true
+            echo '```'
+            echo "斐讯 E1（8MB flash / 7872k 上限）"
+            echo ""
+            echo "本次自己选的插件："
+            echo '```'
+            cat /tmp/requested.txt 2>/dev/null || echo "(没有额外插件)"
+            echo '```'
+            echo "已按 configs/e1-disable.list 关掉上游默认插件；要留哪个，从那文件里删掉再把包名写进 configs/e1-packages.list。"
+            echo "刷机：E1 和 K2 同硬件，Breed 里刷这个 sysupgrade.bin（psg1218 系列 Breed）。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: lede-${{ env.TARGET_HINT }}-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-e1-${{ github.run_number }}.${{ github.run_attempt }}
+          path: |
+            .config
+            logs/
+            bin/targets/**/*.log
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  release:
+    name: Publish release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.make_release || github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: lede-${{ env.TARGET_HINT }}-${{ github.run_number }}
+          path: firmware
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # 不设 GH_REPO 的话，gh release upload 会去找 git remote，release job 没 checkout 就会报
+          # "fatal: not a git repository"
+          GH_REPO: ${{ github.repository }}
+          TZ: Asia/Shanghai
+        run: |
+          set -euo pipefail
+          cd firmware
+          sha256sum -c sha256sums
+          tag="lede-${{ env.TARGET_HINT }}-$(date +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          斐讯 E1 无线扩展器固件（硬件同 K2：MT7620A + MT7612EN，8MB flash / 64MB RAM）。**AP 模式**。
+
+          - 管理地址：http://192.168.2.10（和主路由 192.168.2.1 同网段，插上就是 AP）
+          - WiFi：`14*105`，密码 `1478963250`，WPA2-PSK(CCMP)，2.4G + 5G 同名同密
+          - 路由功能：**关闭**。WAN 接口已删除，唯一的网口当 LAN；DHCP 服务关闭，客户端地址由主路由分配
+          - 本机网关 / DNS：192.168.2.1
+          - 登录密码：root / password（所有机型统一，进后台第一件事请改掉）
+          - 主题：bootstrap（8MB flash 放不下 Argon）
+          - 插件：无（只有 LuCI 中文）
+          - 源码提交：$(cat source-revision.txt)
+          - 配置：config.effective-${{ env.TARGET_HINT }}.config
+          - 校验：同目录 sha256sums
+
+          刷机：E1 没有独立 target，这份是 K2（PSG1218 Bx）的镜像，两者板子一样。先拆机/免拆刷 psg1218 版 Breed，
+          再在 Breed 里刷这个 sysupgrade.bin。刷完用网线接它唯一的网口，浏览器进 192.168.2.10。
+          注意：8MB flash 很紧，别往里塞插件；要加就先去掉 CONFIG_LUCI_LANG_zh_Hans 腾空间。
+          EOF
+          # 建 release 走 REST API + 重试：失败时把响应体打出来，便于判断是权限不足还是别的原因
+          ok=""
+          # 注意：这里故意不传 target_commitish。实测凡是把 release/tag 指向「已不是分支 tip 的历史提交」
+          # 都会返回 403 Resource not accessible by integration；构建要跑几十分钟，期间只要有新提交，
+          # 构建用的提交就不是 tip 了。tag 落在 master tip 上，具体构建提交记在 notes 的 source-revision 里。
+          for attempt in 1 2 3; do
+            if gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+                 -f tag_name="$tag" \
+                 -f name="LEDE Phicomm E1 AP $(date +%Y.%m.%d)" -F draft=false -F prerelease=false \
+                 -F body=@"$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/rel.json" 2> "$RUNNER_TEMP/rel.err"; then
+              ok=1
+              break
+            fi
+            echo "第 $attempt 次创建 Release 失败，响应："
+            cat "$RUNNER_TEMP/rel.err" || true
+            sleep 15
+          done
+          if [ -z "$ok" ]; then
+            echo "::error::创建 Release 连续失败，请看上面打印的响应体"
+            exit 1
+          fi
+          echo "release id=$(jq -r '.id' "$RUNNER_TEMP/rel.json") tag=$tag"
+          gh release upload "$tag" ./* --clobber --repo "$GITHUB_REPOSITORY"

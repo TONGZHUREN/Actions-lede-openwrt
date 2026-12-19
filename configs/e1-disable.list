@@ -1,0 +1,42 @@
+# 斐讯 E1（AP 模式）强制关掉的包
+# 上游 include/target.mk 的 DEFAULT_PACKAGES.router 会默认塞一批东西，
+# 8MB flash 一个都放不下，全部 is not set。
+# 规则：写在 configs/e1-packages.list 或页面输入里的包，就算在这个清单里也会保留。
+
+# 代理（未知 E1 体积完全放不下）
+luci-app-ssr-plus
+xray-core
+luci-i18n-ssr-plus-zh-cn
+luci-app-openclash
+openclash
+luci-app-passwall
+
+# 文件服务 / KMS
+luci-app-vsftpd
+vsftpd
+luci-app-vlmcsd
+vlmcsd
+
+# 网络工具
+luci-app-wol
+wol
+etherwake
+luci-app-filetransfer
+luci-app-nlbwmon
+luci-app-accesscontrol
+luci-app-turboacc
+luci-app-arpbind
+luci-app-autoreboot
+luci-app-ddns
+luci-app-upnp
+luci-app-mwan3
+luci-app-ttyd
+luci-app-sqm
+luci-app-statistics
+luci-app-diskman
+
+# 主题：E1 用自带的 bootstrap，argon 省下来给固件用
+luci-theme-argon
+luci-app-argon-config
+luci-theme-design
+luci-app-design-config

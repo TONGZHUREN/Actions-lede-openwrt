@@ -14,7 +14,7 @@
 
 ---
 
-## 五台设备一览
+## 六台设备一览
 
 | 设备 | 工作流 | 设备配置 | 插件清单 | DIY 脚本 | 默认地址 | 无线 | 产物 | 镜像上限 |
 |---|---|---|---|---|---|---|---|---|
@@ -23,8 +23,9 @@
 | 歌华链 GHL-R-001（**主路由**） | `build-lede-gehua.yml` | `configs/gehua.config` | `configs/gehua-packages.list` | `diy-gehua.sh` | `192.168.2.1`，自带 DHCP（池 `.100`-`.249`） | `LEDE` | `*sysupgrade.bin` | 32448k |
 | 斐讯 K2P（**主路由**，精简） | `build-lede-k2p.yml` | `configs/k2p.config` | `configs/k2p-packages.list` | `diy-k2p.sh` | `192.168.2.1`，自带 DHCP（池 `.100`-`.249`） | `LEDE` | `*sysupgrade.bin` | 15744k |
 | Cudy TR3000 v1（128MB） | `build-lede-tr3000.yml` | `configs/tr3000.config` | `configs/tr3000-packages.list` | `diy-tr3000.sh` | `192.168.2.1`（主路由） | `LEDE` | `*sysupgrade.bin` | 61440k（自设 60MB） |
+| 斐讯 E1（**AP 模式**） | `build-lede-e1.yml` | `configs/e1.config` | `configs/e1-packages.list` | `diy-e1.sh` | `192.168.2.10`，同网段、关 DHCP（由主路由分配） | `14*105` / `1478963250` | `*sysupgrade.bin`（K2 硬件通用） | 7872k |
 
-五者的并发组、缓存键、Artifact 名分开，可同时触发。定时错峰：B70 06:00、N1 06:10、歌华链 06:20、K2P 06:30、TR3000 06:40（北京时间，每周日，每台间隔 10 分钟）。
+六者的并发组、缓存键、Artifact 名分开，可同时触发。定时错峰：B70 06:00、N1 06:10、歌华链 06:20、K2P 06:30、TR3000 06:40、E1 06:50（北京时间，每周日，每台间隔 10 分钟）。
 
 **B70 另有一套旁路由备用配置**（`10.10.10.110`、无线关闭、空密码、自带 DHCP 强制下发网关），放在 `backup/b70-bypass/`，**不参与定时编译**，要用时按该目录 README 手动跑一次即可。
 
@@ -33,6 +34,8 @@
 **B70 主路由要点**：WAN 接光猫、默认 `proto=dhcp`（PPPoE 请在后台把协议改成 pppoe 并填账号）、LAN `192.168.2.1/24`、**自己发 DHCP**（池 `192.168.2.100`–`192.168.2.249`，租期 12h，下发的网关和 DNS 都是 `192.168.2.1`）、WAN 侧 `masquerade` + `mtu_fix`、LAN 侧不做 NAT、无线**开启**（SSID `LEDE`）。从旧旁路由版（`10.10.10.110`）升级不用清配置：`97-main-router` 会把地址改回来、删掉 LAN 上指向上游的网关和 DNS、并把射频从 `disabled` 重新打开。
 
 **N1 旁路由要点**：`10.10.10.120`，网关/DNS 指向 `10.10.10.1`；同样停 WAN、关 DHCP/RA/IPv6、LAN 开 `masquerade`。**无线不编译**：`diy-n1.sh` 会把 `target/linux/amlogic/image/mesongx.mk` 里 `phicomm_n1` 的 `DEVICE_PACKAGES` 重写成只留 `kmod-phy-realtek`，剔掉 `kmod-brcmfmac`、`brcmfmac-firmware-43455-sdio-phicomm-n1`、`wpad-openssl`；`configs/n1.config` 里再用 `is not set` 兜一层。所以固件里没有 wireless 菜单、也没有 hostapd/wpad，省体积也少攻击面。**要让全网都走 N1**，在主路由 `10.10.10.1` 的 DHCP 设置里把「网关」和「DNS」都发 `10.10.10.120`，客户端重新拿一次租约即可；只改单机网关则是分流模式。
+
+**斐讯 E1 说明**：E1 是无线扩展器（MT7620A + MT7612EN、64MB RAM、8MB flash、只有 1 个百兆网口），LEDE 里没有独立 target，硬件和斐讯 K2 一样，所以用 `phicomm_psg1218b`（K2 家族，镜像上限 7872k）编译，Breed 里刷 `sysupgrade.bin`。出厂即 **AP 模式**：`192.168.2.10` 同网段、WAN 接口删除（唯一网口当 LAN）、DHCP 服务关闭（地址由主路由 `192.168.2.1` 分配）、无线 `14*105` / `1478963250`（WPA2-PSK/CCMP，2.4G 和 5G 同名同密）、主题用 bootstrap（8MB 放不下 Argon）、不装任何插件。地址 `.10` 故意留在 B70 的 DHCP 池 `.100`-`.249` 之外，不会和租约撞车。
 
 ## 当前各机插件（实际编进固件的）
 ### 全部插件总览（仓库里出现过的每一个包）
@@ -362,4 +365,3 @@ ssh root@192.168.2.1 "opkg install --force-reinstall /tmp/bin/targets/*/*/packag
 - 私有仓库 runner 只有 2 核，建议 fork 成公开仓库跑。
 - 发布环节用 REST API 建 release（带 3 次重试），上传走 `gh release upload --repo`；建 release 时**不传 `target_commitish`**——指向「已不是分支 tip 的历史提交」会 403。
 - 本仓库只保留 4 个自建 workflow，上游按平台拆的那十几个已删除。
-
