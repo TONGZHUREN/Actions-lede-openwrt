@@ -99,7 +99,10 @@ uci -q set network.lan.force_link='1'
 uci -q set network.wan.proto='dhcp'
 uci -q delete network.wan.disabled 2>/dev/null || true
 uci -q set network.wan.peerdns='1'
-uci -q set network.wan6.proto='dhcpv6'
+# wan6 只在模板里已经存在时才动，避免凭空造出一个没有 device 的空接口
+if uci -q get network.wan6 >/dev/null 2>&1; then
+  uci -q set network.wan6.proto='dhcpv6'
+fi
 
 # --- 3. 本机发 DHCP：客户端网关/DNS 都是 192.168.2.1 ---
 uci -q set dhcp.lan.ignore='0'
