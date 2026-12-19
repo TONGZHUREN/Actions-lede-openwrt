@@ -27,7 +27,7 @@
 
 **B70 旁路由要点**：WAN 口停用（网线插 LAN 口）、本机不跑 DHCP/RA、LAN 上开 `masquerade`、IPv6 关闭、两个射频 `disabled`。客户端要用代理，就在主路由 DHCP 里把网关和 DNS 一起指向 `10.10.10.110`。
 
-**N1 旁路由要点**：`10.10.10.120`，网关/DNS 指向 `10.10.10.1`；同样停 WAN、关 DHCP/RA/IPv6、LAN 开 `masquerade`，无线保留（SSID `lede`）。**要让全网都走 N1**，在主路由 `10.10.10.1` 的 DHCP 设置里把「网关」和「DNS」都发 `10.10.10.120`，客户端重新拿一次租约即可；只改单机网关则是分流模式。
+**N1 旁路由要点**：`10.10.10.120`，网关/DNS 指向 `10.10.10.1`；同样停 WAN、关 DHCP/RA/IPv6、LAN 开 `masquerade`。N1 自带 Broadcom BCM43455 双频 1x1（2.4G 65Mbps / 5G 390Mbps），上游设备定义 `phicomm_n1` 默认就带 `kmod-brcmfmac`、`brcmfmac-firmware-43455-sdio-phicomm-n1` 和 `wpad-openssl`，所以固件里无线可直接用，SSID 为 `lede`。**要让全网都走 N1**，在主路由 `10.10.10.1` 的 DHCP 设置里把「网关」和「DNS」都发 `10.10.10.120`，客户端重新拿一次租约即可；只改单机网关则是分流模式。
 
 ## 当前各机插件（实际编进固件的）
 
