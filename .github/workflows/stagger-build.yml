@@ -1,0 +1,56 @@
+name: 依次编译（按间隔派发）
+
+# 手动用：按顺序一台一台地派发编译，每台之间隔 gap 分钟（默认 15）。
+# 好处是派发动作跑在 GitHub 上，本地断网/关机都不影响。
+# 补跑逻辑（integration/status/catchup.py）看到这个工作流正在跑时会自动让路，避免插队。
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "按顺序要编译的工作流文件，逗号分隔"
+        type: string
+        required: false
+        default: "build-lede.yml,build-lede-n1.yml,build-lede-gehua.yml,build-lede-k2p.yml,build-lede-tr3000.yml,build-lede-e1.yml"
+      gap:
+        description: "每台之间的间隔（分钟）"
+        type: number
+        required: false
+        default: 15
+
+permissions:
+  actions: write   # 只用来派发别人的 workflow_dispatch
+
+concurrency:
+  group: stagger-build
+  cancel-in-progress: false
+
+jobs:
+  dispatch-in-order:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: 依次派发
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGETS: ${{ inputs.targets }}
+          GAP: ${{ inputs.gap }}
+        run: |
+          set -euo pipefail
+          echo "顺序：$TARGETS"
+          echo "间隔：${GAP} 分钟"
+          first=1
+          IFS=',' read -ra LIST <<< "$TARGETS"
+          for wf in "${LIST[@]}"; do
+            wf="$(echo "$wf" | tr -d '[:space:]')"
+            [ -z "$wf" ] && continue
+            if [ "$first" -eq 0 ]; then
+              echo "→ 等 ${GAP} 分钟再派下一台（$(date -u +%H:%M:%S) UTC）"
+              sleep $(( GAP * 60 ))
+            fi
+            first=0
+            echo "→ 派发 $wf（$(date -u +%H:%M:%S) UTC）"
+            gh api --method POST "/repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/dispatches" -f ref=master
+            echo "   OK"
+          done
+          echo "全部派发完毕"

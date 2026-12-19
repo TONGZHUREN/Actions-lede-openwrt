@@ -91,6 +91,17 @@ def main():
              day_start.strftime("%Y-%m-%d %H:%M"),
              "（试运行，不会真的触发）" if DRY_RUN else ""))
 
+    # 有人正在用「依次编译（按间隔派发）」排队时让路，别插队打乱间隔
+    try:
+        st = api_get("/repos/%s/actions/workflows/stagger-build.yml/runs?per_page=5" % REPO)
+        for run in st.get("workflow_runs") or []:
+            if run.get("status") in ("queued", "waiting", "requested", "pending", "in_progress"):
+                print("「依次编译」正在派发中（#%s），补跑让路，本次不补"
+                      % run.get("run_number", "?"))
+                return 0
+    except Exception as exc:
+        print("（查不到依次编译的状态，忽略：%s）" % exc)
+
     dispatched, skipped, failed = [], [], []
 
     for label, wf in DEVICES:
