@@ -3,14 +3,14 @@
 # 由 workflow 的 "DIY script" 步骤在 make defconfig 之前执行
 set -e
 
-echo "==> 默认管理地址改为 192.168.2.3（旁路由；主路由占 192.168.2.1）"
+echo "==> 默认管理地址改为 10.10.10.110（旁路由；主路由占 10.10.10.1）"
 gen="package/base-files/files/bin/config_generate"
 if [ ! -f "$gen" ]; then
   echo "错误：找不到 $gen"
   exit 1
 fi
-sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"192.168.2.3"/' "$gen"
-if grep -q 'ipaddr:-"192\.168\.2\.3"' "$gen"; then
+sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"10.10.10.110"/' "$gen"
+if grep -q 'ipaddr:-"10\.10\.10\.110"' "$gen"; then
   echo "    OK"
 else
   echo "错误：config_generate 里的默认 IP 没替换成功，上游写法可能变了"
@@ -81,15 +81,15 @@ echo "==> 写入 B70 旁路由出厂配置 + 关闭无线"
 mkdir -p files/etc/uci-defaults
 cat > files/etc/uci-defaults/97-bypass-router <<'EOF'
 # ============ B70 旁路由出厂配置 ============
-# 拓扑：主路由 = 192.168.2.1（拨号 + DHCP），B70 = 192.168.2.3（只做代理/分流，无线关闭）
+# 拓扑：主路由 = 10.10.10.1（拨号 + DHCP），B70 = 10.10.10.110（只做代理/分流，无线关闭）
 # 网线插 B70 的 LAN 口（不要插 WAN 口：WAN 在这里被停用了）
 
 # --- 1. LAN：静态 IP，网关和 DNS 都指向主路由 ---
 uci -q set network.lan.proto='static'
-uci -q set network.lan.ipaddr='192.168.2.3'
+uci -q set network.lan.ipaddr='10.10.10.110'
 uci -q set network.lan.netmask='255.255.255.0'
-uci -q set network.lan.gateway='192.168.2.1'
-uci -q set network.lan.dns='192.168.2.1'
+uci -q set network.lan.gateway='10.10.10.1'
+uci -q set network.lan.dns='10.10.10.1'
 uci -q set network.lan.peerdns='0'
 uci -q set network.lan.force_link='1'
 uci -q set network.lan.ipv6='0'
@@ -110,7 +110,7 @@ uci -q set dhcp.odhcpd.maindhcp='0'
 uci -q set dhcp.odhcpd.ra='disabled'
 uci -q set dhcp.odhcpd.dhcpv6='disabled'
 
-# --- 4. LAN 开 NAT：客户端把网关指到 .3 时回程才通（旁路由必备）---
+# --- 4. LAN 开 NAT：客户端把网关指到 .110 时回程才通（旁路由必备）---
 uci -q set firewall.@zone[0].input='ACCEPT'
 uci -q set firewall.@zone[0].output='ACCEPT'
 uci -q set firewall.@zone[0].forward='ACCEPT'
