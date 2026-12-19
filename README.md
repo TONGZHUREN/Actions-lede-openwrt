@@ -18,7 +18,7 @@
 
 | 设备 | 工作流 | 设备配置 | 插件清单 | DIY 脚本 | 默认地址 | 无线 | 产物 | 镜像上限 |
 |---|---|---|---|---|---|---|---|---|
-| 极路由 B70（**旁路由**） | `build-lede.yml` | `configs/lede.config` | `configs/packages.list` | `diy.sh` | `10.10.10.110`，上行网关/DNS `10.10.10.1`，自带 DHCP | **关闭** | `*factory.bin` / `*sysupgrade.bin` | 32768k |
+| 极路由 B70（**主路由**） | `build-lede.yml` | `configs/lede.config` | `configs/packages.list` | `diy.sh` | `192.168.2.1`，自带 DHCP（池 `.100`-`.249`） | `LEDE` | `*factory.bin` / `*sysupgrade.bin` + 插件包 | 32768k |
 | 斐讯 N1（**旁路由**） | `build-lede-n1.yml` | `configs/n1.config` | `configs/n1-packages.list` | `diy-n1.sh` | `10.10.10.120`，网关/DNS `10.10.10.1` | **不编译无线** | `*sysupgrade.img.gz` | 无（2GB rootfs） |
 | 歌华链 GHL-R-001 | `build-lede-gehua.yml` | `configs/gehua.config` | `configs/gehua-packages.list` | `diy-gehua.sh` | `192.168.2.5` | `LEDE` | `*sysupgrade.bin` | 32448k |
 | 斐讯 K2P（精简） | `build-lede-k2p.yml` | `configs/k2p.config` | `configs/k2p-packages.list` | `diy-k2p.sh` | `192.168.2.6` | `LEDE` | `*sysupgrade.bin` | 15744k |
@@ -26,7 +26,7 @@
 
 五者的并发组、缓存键、Artifact 名分开，可同时触发。定时错峰：B70 07:00、N1 07:10、歌华链 07:20、K2P 07:30、TR3000 07:40（北京时间，每周日）。
 
-**B70 旁路由要点**：WAN 口停用（网线插 LAN 口）、**B70 自己发 DHCP**（地址池 `10.10.10.200`–`10.10.10.249`（50 个），租期 12h）、下发的网关和 DNS 都是 `10.10.10.110`、LAN 上开 `masquerade`、IPv6 关闭、两个射频 `disabled`。所以客户端插上 LAN 口就能直接拿到地址并走代理，**不用改主路由**。代价是主路由的 DHCP 必须关掉（或把它的地址池错开、别和 `10.10.10.200-249` 重叠），否则两个 DHCP 会抢着发地址，终端可能拿到网关指向 `10.10.10.1` 的租约而绕开代理。
+**B70 主路由要点**：WAN 接光猫、默认 `proto=dhcp`（PPPoE 请在后台把协议改成 pppoe 并填账号）、LAN `192.168.2.1/24`、**自己发 DHCP**（池 `192.168.2.100`–`192.168.2.249`，租期 12h，下发的网关和 DNS 都是 `192.168.2.1`）、WAN 侧 `masquerade` + `mtu_fix`、LAN 侧不做 NAT、无线**开启**（SSID `LEDE`）。从旧旁路由版（`10.10.10.110`）升级不用清配置：`97-main-router` 会把地址改回来、删掉 LAN 上指向上游的网关和 DNS、并把射频从 `disabled` 重新打开。
 
 **N1 旁路由要点**：`10.10.10.120`，网关/DNS 指向 `10.10.10.1`；同样停 WAN、关 DHCP/RA/IPv6、LAN 开 `masquerade`。**无线不编译**：`diy-n1.sh` 会把 `target/linux/amlogic/image/mesongx.mk` 里 `phicomm_n1` 的 `DEVICE_PACKAGES` 重写成只留 `kmod-phy-realtek`，剔掉 `kmod-brcmfmac`、`brcmfmac-firmware-43455-sdio-phicomm-n1`、`wpad-openssl`；`configs/n1.config` 里再用 `is not set` 兜一层。所以固件里没有 wireless 菜单、也没有 hostapd/wpad，省体积也少攻击面。**要让全网都走 N1**，在主路由 `10.10.10.1` 的 DHCP 设置里把「网关」和「DNS」都发 `10.10.10.120`，客户端重新拿一次租约即可；只改单机网关则是分流模式。
 
@@ -187,17 +187,30 @@ diy.sh  diy-n1.sh  diy-gehua.sh  diy-k2p.sh
 
 **文件名必须叫 `feeds.conf.extra`，放在仓库根目录、和 `feeds.conf.default` 同级**；放别处或改名都不会生效（`Prepare feeds` 步骤日志里会打印「已合并 feeds.conf.extra」）。
 
+
+### 插件单独打包
+
+B70 的工作流在收产物时会顺手把本次编出来的所有 `.ipk` 打成一个 `packages-hiwifi-hc5962.tar.gz`，和固件放同一个 Release / Artifact：
+
+```sh
+mkdir -p /tmp/pk && tar -xzf packages-hiwifi-hc5962.tar.gz -C /tmp/pk   # 解包后是 bin/.../packages/*.ipk 的原目录结构
+scp /tmp/pk/bin/targets/*/*/packages/*.ipk root@192.168.2.1:/tmp/
+ssh root@192.168.2.1 "opkg install --force-reinstall /tmp/*.ipk"
+```
+
+用途：固件刷好之后想补装/换版本，不用重新编译整包；也可以拿单个 ipk 去装到别的同架构（`ramips/mt7621`）机器上。注意 `.ipk` 只是 LuCI 前端和脚本，OpenClash 这类还要另外的内核。
+
 ### 默认地址 / WiFi / 主题
 
 在各自的 DIY 脚本里改，workflow 会在 `make defconfig` **之前**执行：
 | 项目 | B70（`diy.sh`） | N1（`diy-n1.sh`） | 歌华链（`diy-gehua.sh`） | K2P（`diy-k2p.sh`） | TR3000（`diy-tr3000.sh`） |
 |---|---|---|---|---|---|
-| 管理地址 | `10.10.10.110` | `10.10.10.120` | `192.168.2.5` | `192.168.2.6` | `192.168.2.1` |
-| 网关 / DNS | `10.10.10.1` | `10.10.10.1` | 上游默认 | 上游默认 | 它自己就是主路由 |
-| 无线 | 关闭 | 不编译（无无线包） | `LEDE` | `LEDE` | `LEDE` |
+| 管理地址 | `192.168.2.1` | `10.10.10.120` | `192.168.2.5` | `192.168.2.6` | `192.168.2.1` |
+| 网关 / DNS | 它自己就是网关 | `10.10.10.1` | 上游默认 | 上游默认 | 它自己就是主路由 |
+| 无线 | `LEDE` | 不编译（无无线包） | `LEDE` | `LEDE` | `LEDE` |
 | 默认主题 | Argon | Argon | Argon | Argon | Argon |
-| 旁路由 | 是（停 WAN、发 DHCP、LAN NAT、关 IPv6） | 是（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 否 | 否 | 否（拨号主路由） |
-| 旁路由 | 是（停 WAN、发 DHCP、LAN NAT、关 IPv6） | 是（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 否 | 否 |
+| 角色 | 主路由（拨号 + DHCP） | 旁路由（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 普通路由 | 普通路由 | 主路由（拨号 + DHCP） |
+| 角色 | 主路由（拨号 + DHCP） | 旁路由（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 普通路由 | 普通路由 | 主路由（拨号 + DHCP） |
 
 脚本会校验替换是否真的命中（`config_generate` 里的默认 IP、`mac80211.sh` 里的 `ssid="LEDE"`），B70 版没命中就 `exit 1` 让构建失败——比默默编出一个 `192.168.1.1` 的固件好排查。
 
@@ -222,7 +235,7 @@ diy.sh  diy-n1.sh  diy-gehua.sh  diy-k2p.sh
 
 ### 刷机
 
-**B70**：`*factory.bin` 用于 Breed 整机刷写；已刷过本固件的用 `*sysupgrade.bin` 升级。B70 是 **NAND** 机型，别和仓库里的 `hiwifi_hc5962-spi-breed`（16M SPI 改硬件版）混用。刷完访问 `http://10.10.10.110`，网线插 LAN 口。
+**B70**：`*factory.bin` 用于 Breed 整机刷写；已刷过本固件的用 `*sysupgrade.bin` 升级。B70 是 **NAND** 机型，别和仓库里的 `hiwifi_hc5962-spi-breed`（16M SPI 改硬件版）混用。刷完访问 `http://192.168.2.1`，WAN 接光猫、电脑插 LAN 口；要拨号就把 WAN 协议改成 PPPoE 填宽带账号。Release 里另有 `packages-hiwifi-hc5962.tar.gz`（全部 ipk）。
 
 **N1**：产物是 `*sysupgrade.img.gz`，解压后用 balenaEtcher / Rufus 写 U 盘，U 盘插 **HDMI 那一侧**的 USB 口，上电从 U 盘启动，再写进 eMMC。第一次起就是旁路由：`http://10.10.10.120`，网关/DNS 指向 `10.10.10.1`，DHCP 已关闭；要让全网走它，去主路由 DHCP 把网关和 DNS 都改成 `10.10.10.120`。
 

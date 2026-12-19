@@ -1,16 +1,16 @@
 #!/bin/bash
-# 构建前自定义：默认管理地址、默认 WiFi 名称、默认主题
+# 构建前自定义：默认管理地址、默认 WiFi 名称、默认主题、主路由出厂配置
 # 由 workflow 的 "DIY script" 步骤在 make defconfig 之前执行
 set -e
 
-echo "==> 默认管理地址改为 10.10.10.110（旁路由；主路由占 10.10.10.1）"
+echo "==> 默认管理地址改为 192.168.2.1（主路由）"
 gen="package/base-files/files/bin/config_generate"
 if [ ! -f "$gen" ]; then
   echo "错误：找不到 $gen"
   exit 1
 fi
-sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"10.10.10.110"/' "$gen"
-if grep -q 'ipaddr:-"10\.10\.10\.110"' "$gen"; then
+sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"192.168.2.1"/' "$gen"
+if grep -q 'ipaddr:-"192\.168\.2\.1"' "$gen"; then
   echo "    OK"
 else
   echo "错误：config_generate 里的默认 IP 没替换成功，上游写法可能变了"
@@ -77,69 +77,69 @@ echo "    已写入 files/etc/uci-defaults/99-default-theme"
 # 3) 不再从 luci 集合里删掉 bootstrap：留着当兜底，argon 万一坏了还能切回去
 echo "    bootstrap 保留为兜底主题（多占约 200KB）"
 
-echo "==> 写入 B70 旁路由出厂配置 + 关闭无线"
+echo "==> 写入 B70 主路由出厂配置（192.168.2.1，拨号 + DHCP + 无线 LEDE）"
 mkdir -p files/etc/uci-defaults
-cat > files/etc/uci-defaults/97-bypass-router <<'EOF'
-# ============ B70 旁路由出厂配置 ============
-# 拓扑：主路由 = 10.10.10.1（只拨号，DHCP 请关掉），B70 = 10.10.10.110（发 DHCP + 代理/分流，无线关闭）
-# 网线插 B70 的 LAN 口（不要插 WAN 口：WAN 在这里被停用了）
-# 客户端由 B70 发地址，网关/DNS 都是 10.10.10.110
+cat > files/etc/uci-defaults/97-main-router <<'EOF'
+# ============ B70 主路由出厂配置 ============
+# 拓扑：光猫桥接 → B70 的 WAN 口（PPPoE 或者 DHCP，看运营商）
+#       B70 = 192.168.2.1（拨号 + DHCP + 无线 LEDE）
+# 从旁路由固件升级过来的也适用：这个脚本会覆盖旧的 10.10.10.x 配置、重新打开无线
 
-# --- 1. LAN：静态 IP，网关和 DNS 都指向主路由 ---
+# --- 1. LAN：静态 192.168.2.1，不再指向上游网关（自己就是网关）---
 uci -q set network.lan.proto='static'
-uci -q set network.lan.ipaddr='10.10.10.110'
+uci -q set network.lan.ipaddr='192.168.2.1'
 uci -q set network.lan.netmask='255.255.255.0'
-uci -q set network.lan.gateway='10.10.10.1'
-uci -q set network.lan.dns='10.10.10.1'
-uci -q set network.lan.peerdns='0'
+uci -q delete network.lan.gateway 2>/dev/null || true
+uci -q delete network.lan.dns 2>/dev/null || true
+uci -q set network.lan.peerdns='1'
+uci -q delete network.lan.ipv6 2>/dev/null || true
 uci -q set network.lan.force_link='1'
-uci -q set network.lan.ipv6='0'
-uci -q delete network.lan.ip6assign 2>/dev/null || true
-uci -q delete network.lan.ip6hint 2>/dev/null || true
 
-# --- 2. WAN 停用：旁路由没有出口，避免自己从主路由再拿一条默认路由 ---
-uci -q set network.wan.proto='none'
-uci -q set network.wan.disabled='1'
-uci -q delete network.wan6 2>/dev/null || true
+# --- 2. WAN：默认 DHCP（光猫拨号/NAT 模式）。PPPoE 就在后台把协议改成 pppoe 填账号 ---
+uci -q set network.wan.proto='dhcp'
+uci -q delete network.wan.disabled 2>/dev/null || true
+uci -q set network.wan.peerdns='1'
+uci -q set network.wan6.proto='dhcpv6'
 
-# --- 3. 本机自己发 DHCP，网关和 DNS 都指向自己 ---
-# 客户端拿到 10.10.10.110 当网关/DNS，流量直接进 B70 做代理分流，不用动主路由
-# 注意：主路由的 DHCP 必须关掉，或把地址池错开，否则两个 DHCP 抢着发地址
+# --- 3. 本机发 DHCP：客户端网关/DNS 都是 192.168.2.1 ---
 uci -q set dhcp.lan.ignore='0'
-uci -q set dhcp.lan.start='200'
-uci -q set dhcp.lan.limit='50'
+uci -q set dhcp.lan.start='100'
+uci -q set dhcp.lan.limit='150'
 uci -q set dhcp.lan.leasetime='12h'
-uci -q set dhcp.lan.dhcp_option='3,10.10.10.110 6,10.10.10.110'
-uci -q set dhcp.lan.dhcpv6='disabled'
-uci -q set dhcp.lan.ra='disabled'
-uci -q set dhcp.lan.ndp='disabled'
-uci -q set dhcp.odhcpd.maindhcp='0'
-uci -q set dhcp.odhcpd.ra='disabled'
-uci -q set dhcp.odhcpd.dhcpv6='disabled'
+uci -q delete dhcp.lan.dhcp_option 2>/dev/null || true
+uci -q set dhcp.lan.dhcpv6='server'
+uci -q set dhcp.lan.ra='server'
+uci -q set dhcp.lan.ndp='relay'
+uci -q set dhcp.odhcpd.maindhcp='1'
+uci -q set dhcp.odhcpd.ra='server'
+uci -q set dhcp.odhcpd.dhcpv6='server'
 
-# --- 4. LAN 开 NAT：客户端把网关指到 .110 时回程才通（旁路由必备）---
+# --- 4. 防火墙：WAN 侧 NAT + MSS 修正，LAN 侧不做 NAT ---
 uci -q set firewall.@zone[0].input='ACCEPT'
 uci -q set firewall.@zone[0].output='ACCEPT'
 uci -q set firewall.@zone[0].forward='ACCEPT'
-uci -q set firewall.@zone[0].masquerade='1'
-uci -q set firewall.@zone[0].mtu_fix='1'
+uci -q set firewall.@zone[0].masquerade='0'
+uci -q set firewall.@zone[0].mtu_fix='0'
+uci -q set firewall.@zone[1].masquerade='1'
+uci -q set firewall.@zone[1].mtu_fix='1'
 
 uci -q commit network
 uci -q commit dhcp
 uci -q commit firewall
 
-# --- 5. 关闭无线：两个射频都不启动 ---
+# --- 5. 打开无线（从旁路由版升级上来时，射频可能还是 disabled 状态）---
 for r in radio0 radio1 radio2; do
-  uci -q set wireless.$r.disabled='1'
+  uci -q set wireless.$r.disabled='0'
 done
 for i in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\(default_[A-Za-z0-9_]*\)=.*/\1/p'); do
-  uci -q set wireless.$i.disabled='1'
+  uci -q set wireless.$i.disabled='0'
+  uci -q set wireless.$i.ssid='LEDE'
 done
 uci -q commit wireless || true
 
 exit 0
 EOF
-chmod +x files/etc/uci-defaults/97-bypass-router
-echo "    已写入 97-bypass-router（.110 静态 IP、网关/DNS 指向 .1、停 WAN、发 DHCP(200-249，网关DNS指自己)、LAN 开 NAT、关无线）"
+chmod +x files/etc/uci-defaults/97-main-router
+echo "    已写入 97-main-router（192.168.2.1、WAN DHCP、DHCP 池 .100-.249、WAN 侧 NAT、无线开启 SSID=LEDE）"
 
 echo "==> diy.sh 完成"

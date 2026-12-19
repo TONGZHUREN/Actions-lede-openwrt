@@ -262,6 +262,17 @@ jobs:
             \( -name '*.bin' -o -name '*.itb' -o -name '*.img.gz' -o -name '*.tar.gz' \
                -o -name '*.manifest' -o -name '*.ubi' -o -name '*.trx' \) \
             -exec cp {} firmware/ \;
+          # ---- 插件单独打包：这次编出来的所有 .ipk 打成一个 tar.gz，可单独拷到设备上装 ----
+          find bin/targets bin/packages -type f -name '*.ipk' > /tmp/ipklist.txt 2>/dev/null || true
+          ipk_count=$(wc -l < /tmp/ipklist.txt)
+          echo "收集到 $ipk_count 个 ipk"
+          if [ "$ipk_count" -gt 0 ]; then
+            tar -czf "firmware/packages-${TARGET_HINT}.tar.gz" -T /tmp/ipklist.txt
+            echo "已打包：firmware/packages-${TARGET_HINT}.tar.gz"
+            ls -lh "firmware/packages-${TARGET_HINT}.tar.gz"
+          else
+            echo "警告：没有找到任何 .ipk，跳过插件打包"
+          fi
           git rev-parse HEAD > firmware/source-revision.txt
           cp "config.effective-${{ env.TARGET_HINT }}.config" firmware/
           # 在自己目录外生成校验单，避免把 sha256sums 本身算进去
@@ -285,6 +296,8 @@ jobs:
             ls -1 *.bin *.itb *.img.gz 2>/dev/null || true
             echo '```'
             echo "B70 刷机：Breed 里刷 factory.bin 做整机替换，已刷过本固件的走 LuCI 升级 sysupgrade.bin。"
+            echo ""
+            echo "插件独立包：packages-${TARGET_HINT}.tar.gz（本次编出的全部 .ipk，可单独拷到设备上装）"
             echo ""
             echo "本次自己选的插件："
             echo '```'
@@ -338,20 +351,22 @@ jobs:
           sha256sum -c sha256sums
           tag="lede-${{ env.TARGET_HINT }}-$(date +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
           cat > "$RUNNER_TEMP/notes.md" <<EOF
-          HiWiFi B70 (HC5962) 固件，ramips/mt7621，squashfs。
+          HiWiFi B70 (HC5962) 固件，ramips/mt7621，squashfs。**主路由模式**。
 
-          - 默认地址：http://192.168.2.1（电脑需在 192.168.2.x 网段）
+          - 默认地址：http://192.168.2.1
           - 默认 WiFi：LEDE，无密码（首次登录后请自行设置加密）
           - 默认主题：Argon
-          - 代理前端：PassWall + OpenClash（OpenClash 的 clash/mihomo 核心未打包，
-            首次使用请在 LuCI → OpenClash → 版本更新 里在线下载核心，落盘到 /etc/openclash/core）
-          - PassWall 与 OpenClash 请勿同时开启，二者都会改 iptables 和 DNS 规则
+          - WAN：默认 DHCP（光猫拨号/路由模式）；PPPoE 请到 网络 → 接口 → WAN 改成 pppoe 填宽带账号
+          - DHCP 服务：开启，地址池 192.168.2.100-249，下发的网关和 DNS 都是 192.168.2.1
+          - 插件：PassWall、SSR-Plus（xray 核心已打包）、mwan3、ttyd、ddns、upnp、Argon + 配置页
+          - 插件独立包：`packages-hiwifi-hc5962.tar.gz` —— 本次编译产出的全部 .ipk，解压后可单独 opkg 安装
           - 源码提交：$(cat source-revision.txt)
           - 配置：config.effective-${{ env.TARGET_HINT }}.config
           - 校验：同目录 sha256sums，刷机前先跑 sha256sum -c sha256sums
 
           刷机：Breed 控制台刷 factory.bin；已在用本固件的，LuCI 里升级 sysupgrade.bin。
           注意：B70 是 NAND 机型，别刷成 16M SPI 版本（除非你改过硬件）。
+          从旧旁路由版（10.10.10.110）升级上来不用清配置，首次启动脚本会把地址改回 192.168.2.1 并重新打开无线。
           EOF
           # 建 release 走 REST API + 重试：失败时把响应体打出来，便于判断是权限不足还是别的原因
           ok=""
