@@ -177,11 +177,12 @@ PWDEOF
 chmod +x files/etc/uci-defaults/98-root-password
 echo "    已写入 files/etc/uci-defaults/98-root-password"
 
-echo "==> 安装 fwupdate（OTA 自动更新，默认关闭备用）"
-if [ -f integration/fwupdate/install.sh ]; then
-  bash integration/fwupdate/install.sh 'lede-phicomm-e1-' '52 4 * * 6' || echo "    警告：fwupdate 安装失败，跳过"
-else
-  echo "    跳过：integration/fwupdate 不存在"
-fi
+# fwupdate（OTA 自动更新）暂时不编进固件 —— 要启用就把下面 6 行行首的 "# " 去掉
+# echo "==> 安装 fwupdate（OTA 自动更新，默认关闭备用）"
+# if [ -f integration/fwupdate/install.sh ]; then
+#   bash integration/fwupdate/install.sh 'lede-phicomm-e1-' '52 4 * * 6' || echo "    警告：fwupdate 安装失败，跳过"
+# else
+#   echo "    跳过：integration/fwupdate 不存在"
+# fi
 
 echo "==> diy-e1.sh 完成"

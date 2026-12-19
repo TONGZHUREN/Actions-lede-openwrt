@@ -347,7 +347,9 @@ ssh root@192.168.2.1 "opkg install --force-reinstall /tmp/bin/targets/*/*/packag
 
 ### 固件自动更新（fwupdate，默认关闭备用）
 
-六台机的固件里都预装了 `/usr/bin/fw-autoupdate`，开机后由一个 `99-fwupdate` 脚本生成 `/etc/config/fwupdate` 并加一条 cron，**默认 `enabled=0`，不会自己刷**，需要哪台就手动开哪台。
+> **当前状态：代码已在仓库里备好，但默认没有编进固件**（各 `diy*.sh` 末尾的调用被注释掉了，编译产物里不含这个脚本）。
+
+原理：固件里放一个 `/usr/bin/fw-autoupdate`，开机后由一个 `99-fwupdate` 脚本生成 `/etc/config/fwupdate` 并加一条 cron，`enabled=0` 时不会自己刷。
 
 | 项目 | 说明 |
 |---|---|
@@ -358,7 +360,7 @@ ssh root@192.168.2.1 "opkg install --force-reinstall /tmp/bin/targets/*/*/packag
 | 定时 | 每台错开的 cron 行，已在 `/etc/crontabs/root` 里 |
 | 源 | 本仓库 GitHub Releases，按 tag 前缀认机型 |
 
-**怎么开**（任选一种）
+**怎么启用**（先把对应 `diy*.sh` 末尾那 6 行行首的 `# ` 去掉、重新编译并刷入，再任选一种）
 
 ```sh
 # 1) 打开定时自动更新（保留配置刷写）
