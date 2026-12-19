@@ -11,3 +11,242 @@
 2. 想学习 OpenWrt 开发，但是摸不着门道？自学没毅力？基础太差？怕太难学不会？跟着佐大学 OpenWrt 开发入门培训班助你能学有所成
 报名地址：[点击报名](http://forgotfun.org/2018/04/openwrt-training-2018.html "报名")
 
+
+---
+
+## 四台设备一览
+
+| 设备 | 工作流 | 设备配置 | 插件清单 | DIY 脚本 | 默认地址 | 无线 | 产物 | 镜像上限 |
+|---|---|---|---|---|---|---|---|---|
+| 极路由 B70（**旁路由**） | `build-lede.yml` | `configs/lede.config` | `configs/packages.list` | `diy.sh` | `10.10.10.110`，网关/DNS `10.10.10.1` | **关闭** | `*factory.bin` / `*sysupgrade.bin` | 32768k |
+| 斐讯 N1 | `build-lede-n1.yml` | `configs/n1.config` | `configs/n1-packages.list` | `diy-n1.sh` | `192.168.2.2` | `lede` | `*sysupgrade.img.gz` | 无（2GB rootfs） |
+| 歌华链 GHL-R-001 | `build-lede-gehua.yml` | `configs/gehua.config` | `configs/gehua-packages.list` | `diy-gehua.sh` | `192.168.2.5` | `lede` | `*sysupgrade.bin` | 32448k |
+| 斐讯 K2P（精简） | `build-lede-k2p.yml` | `configs/k2p.config` | `configs/k2p-packages.list` | `diy-k2p.sh` | `192.168.2.6` | `lede` | `*sysupgrade.bin` | 15744k |
+
+四者的并发组、缓存键、Artifact 名分开，可同时触发。
+
+**B70 旁路由要点**：WAN 口停用（网线插 LAN 口）、本机不跑 DHCP/RA、LAN 上开 `masquerade`、IPv6 关闭、两个射频 `disabled`。客户端要用代理，就在主路由 DHCP 里把网关和 DNS 一起指向 `10.10.10.110`。
+
+## 当前各机插件（实际编进固件的）
+
+### B70（10 个）
+
+| 插件 | 作用 |
+|---|---|
+| `luci-theme-argon` | 默认主题 |
+| `luci-app-argon-config` | 主题设置 |
+| `luci-compat` | 老版 LuCI 兼容层（PassWall/ssr-plus 依赖） |
+| `luci-app-passwall` | PassWall 前端，随包带 xray-core |
+| `luci-app-ssr-plus` | ssr-plus 前端，复用同一份 xray-core |
+| `luci-i18n-ssr-plus-zh-cn` | ssr-plus 中文语言包 |
+| `luci-app-mwan3` | 多 WAN 负载均衡 / 故障切换 |
+| `luci-app-ttyd` | 网页终端 |
+| `luci-app-ddns` | 动态域名 |
+| `luci-app-upnp` | UPnP / NAT-PMP 端口映射 |
+
+OpenClash 已整体移除（含 10.4MB 的 `GeoSite.dat` 与两套面板，压缩后约 7.75MB）。移除后 sysupgrade 从 31.91MB 降到 **22.86MB**。
+
+### N1（11 个）
+
+| 插件 | 作用 |
+|---|---|
+| `luci-theme-argon` / `luci-app-argon-config` | 主题与设置 |
+| `luci-theme-neobird` / `luci-theme-netgear` / `luci-theme-edge` | 额外主题（默认仍是 Argon） |
+| `luci-compat` | 兼容层 |
+| `luci-app-openclash` | OpenClash 前端（核心不打包，页面里在线更新到 `/etc/openclash/core`） |
+| `luci-app-passwall` | PassWall 前端 |
+| `luci-app-ttyd` | 网页终端 |
+| `luci-app-ddns` | 动态域名 |
+| `luci-app-statistics` | 流量/CPU 图表（collectd） |
+
+N1 是 2GB RAM / 8GB eMMC，rootfs 分区 2GB，空间不受限，所以主题和统计都留着。
+
+### 歌华链 GHL-R-001（8 个）
+
+`luci-theme-argon`、`luci-app-argon-config`、`luci-compat`、`luci-app-passwall`、`luci-app-mwan3`、`luci-app-ttyd`、`luci-app-ddns`、`luci-app-upnp`
+
+（32MB flash / 512MB RAM，跑 PassWall 没压力，但不装 OpenClash。）
+
+### K2P（5 个）
+
+`luci-theme-argon`、`luci-app-ttyd`、`luci-app-upnp`、`luci-app-mwan3`、`luci-app-ddns`
+
+16MB flash，镜像上限 15744k，只放 LuCI 中文 + 上面几个小插件；**PassWall / OpenClash 根本装不下**（光 xray 核心就超整个 flash）。
+
+## 插件候选清单（想加什么从这里挑）
+
+体积是含依赖后的粗略量级：小 <500KB，中 0.5–2MB，大 2–8MB，很大 >8MB。「现在」列指 B70 的现状。
+
+### 一、界面与外观
+
+| 包名 | 作用 | 体积 | B70 现在 |
+|---|---|---|---|
+| `luci-theme-argon` | Argon 主题 | 小 | ✅ |
+| `luci-app-argon-config` | 主题设置（背景、模糊、颜色） | 小 | ✅ |
+| `luci-app-ttyd` | 网页终端 | 小 | ✅ |
+| `luci-app-commands` | 自定义命令按钮 | 小 | — |
+| `luci-app-filetransfer` | 网页上传/下载文件 | 小 | — |
+| `luci-theme-neobird` / `netgear` / `edge` | 额外主题 | 各约 0.2–0.8MB | — |
+
+### 二、网络与代理
+
+| 包名 | 作用 | 体积 | B70 现在 |
+|---|---|---|---|
+| `luci-app-passwall` | PassWall 前端（拉 xray/sing-box/geodata） | 大 | ✅ |
+| `luci-app-ssr-plus` | ssr-plus 前端 | 中 | ✅ |
+| `luci-compat` | 老版 LuCI 兼容层 | 小 | ✅ |
+| `luci-app-ddns` | 动态域名 | 小 | ✅ |
+| `luci-app-upnp` | UPnP/NAT-PMP 端口映射 | 小 | ✅ |
+| `luci-app-mwan3` | 多 WAN 负载均衡 / 故障切换 | 中 | ✅ |
+| `luci-app-openclash` | Clash/mihomo 前端（核心另下） | 大 | ❌ 已移除 |
+| `luci-app-wol` | 网络唤醒 | 小 | ❌ 已禁用 |
+| `luci-app-sqm` | 智能队列，压 bufferbloat | 中 | — |
+| `luci-app-syncdial` | 单线多拨（LEDE 特有） | 小 | — |
+| `luci-app-turboacc` | 软件/硬件加速（SFE、BBR） | 小 | ❌ 已禁用（和透明代理易冲突） |
+| `luci-app-wireguard` | WireGuard VPN | 中 | — |
+| `luci-app-zerotier` | ZeroTier 虚拟局域网 | 中 | — |
+| `luci-app-frpc` | 内网穿透客户端 | 中 | — |
+| `luci-app-pppoe-server` | 当 PPPoE 服务器 | 小 | — |
+| `luci-app-wifidog` | 微信/认证上网 | 中 | — |
+| `luci-app-accesscontrol` | 按时间段限制上网 | 小 | ❌ 已禁用 |
+| `luci-app-smartdns` | 本地 DNS 加速/分流 | 中 | — |
+| `luci-app-adguardhome` | 去广告 DNS（二进制另下） | 大 | — |
+
+### 三、存储与共享
+
+| 包名 | 作用 | 体积 | B70 现在 |
+|---|---|---|---|
+| `luci-app-diskman` | 磁盘分区、格式化、挂载 | 小 | ❌ 已移除 |
+| `luci-app-samba4` | SMB 共享 | 中 | ❌ 已禁用 |
+| `luci-app-ksmbd` | 内核态 SMB，比 samba4 省内存 | 中 | — |
+| `luci-app-hd-idle` | 硬盘无操作自动休眠 | 小 | — |
+| `luci-app-nfs` | NFS 共享 | 小 | — |
+| `luci-app-aria2` | 离线下载 | 中 | — |
+| `luci-app-transmission` | BT 下载 | 中 | — |
+| `luci-app-qbittorrent` | qBittorrent，比 transmission 重 | 大 | — |
+| `luci-app-alist` | 挂载网盘（阿里/夸克等） | 大 | — |
+| `luci-app-usb-printer` | USB 打印机共享 | 小 | — |
+
+### 四、监控与运维
+
+| 包名 | 作用 | 体积 | B70 现在 |
+|---|---|---|---|
+| `luci-app-statistics` | 流量/CPU/负载图表（collectd） | 中 | — |
+| `luci-app-nlbwmon` | 按设备统计流量 | 中 | ❌ 已禁用 |
+| `luci-app-netdata` | 实时监控面板 | 大 | — |
+| `luci-app-cpu-status` | 状态栏 CPU 占用/温度 | 小 | — |
+| `luci-app-temp-status` | 温度显示 | 小 | — |
+| `luci-app-ramfree` | 一键释放内存 | 小 | — |
+| `luci-app-autoreboot` | 定时重启 | 小 | ❌ 已禁用 |
+| `luci-app-netspeedtest` | 内网/外网测速 | 中 | — |
+| `luci-app-serverchan` | 推送通知到微信 | 中 | — |
+| `luci-app-dockerman` | Docker 管理 | 很大 | — |
+| `luci-app-vlmcsd` | KMS 激活服务 | 小 | ❌ 已禁用 |
+
+**取舍建议**
+
+1. 32MB 的 B70 里，PassWall 与 ssr-plus 共用同一份 xray-core，是性价比最高的组合；再加 OpenClash 必然超限。
+2. `statistics` 和 `nlbwmon` 留一个就够，都要长期写盘，对 NAND 不友好。
+3. MT7621 性能有限，`dockerman`、`netdata`、`alist`、`qBittorrent` 不建议上。
+4. **已明确禁用**：FTP 服务器（`vsftpd`）、KMS（`vlmcsd`）、网络唤醒（`wol`/`etherwake`）、OpenClash、`turboacc`、`arpbind`、`autoreboot`、`design` 主题。这些写在 `configs/b70-disable.list`，构建时强制 `is not set`；只要某个包同时出现在 `packages.list` 里，就以 `packages.list` 为准。`xray-core` **不能**写进 disable 清单，否则和 PassWall 的 `INCLUDE_Xray` 冲突。
+
+## 编译说明
+
+### 放文件
+
+Fork `coolsnowwolf/lede` 后，把本目录这些文件放进自己仓库根目录：
+
+```
+.github/workflows/build-lede.yml
+.github/workflows/build-lede-n1.yml
+.github/workflows/build-lede-gehua.yml
+.github/workflows/build-lede-k2p.yml
+configs/lede.config          configs/packages.list          configs/b70-disable.list
+configs/n1.config            configs/n1-packages.list
+configs/gehua.config         configs/gehua-packages.list    configs/gehua-disable.list
+configs/k2p.config           configs/k2p-packages.list      configs/k2p-disable.list
+feeds.conf.extra
+diy.sh  diy-n1.sh  diy-gehua.sh  diy-k2p.sh
+```
+
+再去 `Settings → Actions → General → Workflow permissions` 选 **Read and write**，否则发不了 Release。
+
+### 插件怎么选
+
+两种方式，可叠加：
+
+1. **固定的**：编辑对应 `packages.list`，一行一个包名，提交后每次编译自动带上；`#` 开头是注释。
+2. **临时的**：Actions 页面 `Run workflow`，`packages` 输入框写逗号分隔的包名，只对这一次生效。
+
+只写包名即可，脚本会转成 `CONFIG_PACKAGE_xxx=y`；也可直接写 `CONFIG_XXX=y`。编译完在运行摘要里能看到每个插件是「✓ 生效」还是「✗ 未生效」——未生效基本是 feed 里没这个包或依赖不满足。
+
+`feeds.conf.extra` 的内容会被**插到 `feeds.conf.default` 最前面**，让第三方源里的同名包优先。当前启用两个源：OpenClash、PassWall。检测到 passwall 时还会先删掉基础源里的 `xray-core`、`sing-box`、`geodata` 和基础源的 `luci-app-passwall`，避免抢包。
+
+**文件名必须叫 `feeds.conf.extra`，放在仓库根目录、和 `feeds.conf.default` 同级**；放别处或改名都不会生效（`Prepare feeds` 步骤日志里会打印「已合并 feeds.conf.extra」）。
+
+### 默认地址 / WiFi / 主题
+
+在各自的 DIY 脚本里改，workflow 会在 `make defconfig` **之前**执行：
+
+| 项目 | B70（`diy.sh`） | N1（`diy-n1.sh`） | 歌华链（`diy-gehua.sh`） | K2P（`diy-k2p.sh`） |
+|---|---|---|---|---|
+| 管理地址 | `10.10.10.110` | `192.168.2.2` | `192.168.2.5` | `192.168.2.6` |
+| 网关 / DNS | `10.10.10.1` | `192.168.2.1` | 上游默认 | 上游默认 |
+| 无线 | 关闭 | `lede` | `lede` | `lede` |
+| 默认主题 | Argon | Argon | Argon | Argon |
+| 旁路由 | 是（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 轻量（关 DHCP，网关指 `.1`） | 否 | 否 |
+
+脚本会校验替换是否真的命中（`config_generate` 里的默认 IP、`mac80211.sh` 里的 `ssid="LEDE"`），B70 版没命中就 `exit 1` 让构建失败——比默默编出一个 `192.168.1.1` 的固件好排查。
+
+默认主题 Argon 靠两层保证：
+
+1. **直接改 luci-base 的出厂配置**：把 `feeds/luci/modules/luci-base/root/etc/config/luci` 的 `luci-static/bootstrap` 换成 `luci-static/argon`，镜像一起来就是 Argon；改完 grep 校验，没命中就 `exit 1`。
+2. **首次启动再兜一次**：`files/etc/uci-defaults/99-default-theme` 覆盖「保留配置升级」的情况。
+
+`luci-theme-bootstrap` 保留作兜底（多占约 200KB）。要换默认主题，把 DIY 脚本里**两处** `argon` 都换成目标目录名。
+
+### 额外主题（neobird / netgear / edge）
+
+这三个不在 LEDE 基础源里，由 workflow 的 **Add extra themes** 步骤克隆进 `package/`，所以 `feeds.conf.extra` 不用加：
+
+| 主题 | 仓库 | 说明 |
+|---|---|---|
+| `luci-theme-neobird` | `thinktip/luci-theme-neobird` | 移动端优化 |
+| `luci-theme-netgear` | `tracemouse/luci-theme-netgear` | 网件蓝黑风格，脚本会自动提目录层级并修相对 `include` |
+| `luci-theme-edge` | `kiddin9/luci-theme-edge` | 依赖 `curl` |
+
+启用方式：在对应 `packages.list` 去掉 `#`。目前 N1 三个全开，B70 全关（32MB 撑不住）。
+
+### 刷机
+
+**B70**：`*factory.bin` 用于 Breed 整机刷写；已刷过本固件的用 `*sysupgrade.bin` 升级。B70 是 **NAND** 机型，别和仓库里的 `hiwifi_hc5962-spi-breed`（16M SPI 改硬件版）混用。刷完访问 `http://10.10.10.110`，网线插 LAN 口。
+
+**N1**：产物是 `*sysupgrade.img.gz`，解压后用 balenaEtcher / Rufus 写 U 盘，U 盘插 **HDMI 那一侧**的 USB 口，上电从 U 盘启动，再写进 eMMC。
+
+**歌华链**：只产 `*sysupgrade.bin`（ramips 默认 `IMAGES := sysupgrade.bin`），Breed 直接刷；设备定义带 `-uboot-envtools`，不要走原厂 Web 升级页。
+
+**K2P**：只产 `*sysupgrade.bin`，Breed 直接刷；新固件是 DSA 网络模型，接口名是 `wan`/`lan1`–`lan4`，脚本里别写死 `eth0.1/eth0.2`。
+
+通用：刷前先 `sha256sum -c sha256sums`，全程别断电。
+
+### 排错
+
+| 现象 | 原因 / 处理 |
+|---|---|
+| B70 报 `Image too big` / `sysupgrade.bin 超过 32768k` | 32MB 是硬上限，先砍主题，再考虑砍插件 |
+| K2P `check-size` 失败 | 16MB 到极限，去掉新增插件；代理类根本放不下 |
+| N1 构建在 `boot-combined-script` / `aml-img` 报找不到 u-boot overlay | 确认 `configs/n1.config` 里 `CONFIG_PACKAGE_u-boot-phicomm-n1=y` 生效 |
+| 歌华链找不到 `factory.bin` | 正常，这台只有 `sysupgrade.bin` |
+| 插件显示「✗ 未生效」 | feed 里没这个包或名字写错；第三方包确认已写进 `feeds.conf.extra` |
+| 换主题后 LuCI 白屏 | SSH 执行 `uci set luci.main.mediaurlbase='/luci-static/argon'; uci commit luci; /etc/init.d/uhttpd restart`，再清浏览器缓存 |
+| `Prepare feeds` 没看到「已合并 feeds.conf.extra」 | 文件名或位置不对，必须在仓库根目录 |
+| 定时任务没跑 | GitHub 的 cron 只认 UTC 且有排队延迟；仓库连续 60 天无提交会自动暂停 schedule，推一次提交即恢复 |
+
+### 注意
+
+- 单次构建 **6 小时硬上限**。B70 / 歌华链一般 60–100 分钟；N1 是 aarch64，首次从零编工具链要 2–4 小时。
+- 首次没有 `dl` 缓存，下载阶段 20–40 分钟。
+- 私有仓库 runner 只有 2 核，建议 fork 成公开仓库跑。
+- 发布环节用 REST API 建 release（带 3 次重试），上传走 `gh release upload --repo`；建 release 时**不传 `target_commitish`**——指向「已不是分支 tip 的历史提交」会 403。
+- 本仓库只保留 4 个自建 workflow，上游按平台拆的那十几个已删除。
+
