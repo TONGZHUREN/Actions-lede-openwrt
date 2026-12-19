@@ -19,13 +19,15 @@
 | 设备 | 工作流 | 设备配置 | 插件清单 | DIY 脚本 | 默认地址 | 无线 | 产物 | 镜像上限 |
 |---|---|---|---|---|---|---|---|---|
 | 极路由 B70（**旁路由**） | `build-lede.yml` | `configs/lede.config` | `configs/packages.list` | `diy.sh` | `10.10.10.110`，网关/DNS `10.10.10.1` | **关闭** | `*factory.bin` / `*sysupgrade.bin` | 32768k |
-| 斐讯 N1 | `build-lede-n1.yml` | `configs/n1.config` | `configs/n1-packages.list` | `diy-n1.sh` | `192.168.2.2` | `lede` | `*sysupgrade.img.gz` | 无（2GB rootfs） |
+| 斐讯 N1（**旁路由**） | `build-lede-n1.yml` | `configs/n1.config` | `configs/n1-packages.list` | `diy-n1.sh` | `10.10.10.120`，网关/DNS `10.10.10.1` | `lede` | `*sysupgrade.img.gz` | 无（2GB rootfs） |
 | 歌华链 GHL-R-001 | `build-lede-gehua.yml` | `configs/gehua.config` | `configs/gehua-packages.list` | `diy-gehua.sh` | `192.168.2.5` | `lede` | `*sysupgrade.bin` | 32448k |
 | 斐讯 K2P（精简） | `build-lede-k2p.yml` | `configs/k2p.config` | `configs/k2p-packages.list` | `diy-k2p.sh` | `192.168.2.6` | `lede` | `*sysupgrade.bin` | 15744k |
 
 四者的并发组、缓存键、Artifact 名分开，可同时触发。
 
 **B70 旁路由要点**：WAN 口停用（网线插 LAN 口）、本机不跑 DHCP/RA、LAN 上开 `masquerade`、IPv6 关闭、两个射频 `disabled`。客户端要用代理，就在主路由 DHCP 里把网关和 DNS 一起指向 `10.10.10.110`。
+
+**N1 旁路由要点**：`10.10.10.120`，网关/DNS 指向 `10.10.10.1`；同样停 WAN、关 DHCP/RA/IPv6、LAN 开 `masquerade`，无线保留（SSID `lede`）。**要让全网都走 N1**，在主路由 `10.10.10.1` 的 DHCP 设置里把「网关」和「DNS」都发 `10.10.10.120`，客户端重新拿一次租约即可；只改单机网关则是分流模式。
 
 ## 当前各机插件（实际编进固件的）
 
@@ -190,11 +192,11 @@ diy.sh  diy-n1.sh  diy-gehua.sh  diy-k2p.sh
 
 | 项目 | B70（`diy.sh`） | N1（`diy-n1.sh`） | 歌华链（`diy-gehua.sh`） | K2P（`diy-k2p.sh`） |
 |---|---|---|---|---|
-| 管理地址 | `10.10.10.110` | `192.168.2.2` | `192.168.2.5` | `192.168.2.6` |
-| 网关 / DNS | `10.10.10.1` | `192.168.2.1` | 上游默认 | 上游默认 |
+| 管理地址 | `10.10.10.110` | `10.10.10.120` | `192.168.2.5` | `192.168.2.6` |
+| 网关 / DNS | `10.10.10.1` | `10.10.10.1` | 上游默认 | 上游默认 |
 | 无线 | 关闭 | `lede` | `lede` | `lede` |
 | 默认主题 | Argon | Argon | Argon | Argon |
-| 旁路由 | 是（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 轻量（关 DHCP，网关指 `.1`） | 否 | 否 |
+| 旁路由 | 是（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 是（同上，无线保留） | 否 | 否 |
 
 脚本会校验替换是否真的命中（`config_generate` 里的默认 IP、`mac80211.sh` 里的 `ssid="LEDE"`），B70 版没命中就 `exit 1` 让构建失败——比默默编出一个 `192.168.1.1` 的固件好排查。
 
@@ -221,7 +223,7 @@ diy.sh  diy-n1.sh  diy-gehua.sh  diy-k2p.sh
 
 **B70**：`*factory.bin` 用于 Breed 整机刷写；已刷过本固件的用 `*sysupgrade.bin` 升级。B70 是 **NAND** 机型，别和仓库里的 `hiwifi_hc5962-spi-breed`（16M SPI 改硬件版）混用。刷完访问 `http://10.10.10.110`，网线插 LAN 口。
 
-**N1**：产物是 `*sysupgrade.img.gz`，解压后用 balenaEtcher / Rufus 写 U 盘，U 盘插 **HDMI 那一侧**的 USB 口，上电从 U 盘启动，再写进 eMMC。
+**N1**：产物是 `*sysupgrade.img.gz`，解压后用 balenaEtcher / Rufus 写 U 盘，U 盘插 **HDMI 那一侧**的 USB 口，上电从 U 盘启动，再写进 eMMC。第一次起就是旁路由：`http://10.10.10.120`，网关/DNS 指向 `10.10.10.1`，DHCP 已关闭；要让全网走它，去主路由 DHCP 把网关和 DNS 都改成 `10.10.10.120`。
 
 **歌华链**：只产 `*sysupgrade.bin`（ramips 默认 `IMAGES := sysupgrade.bin`），Breed 直接刷；设备定义带 `-uboot-envtools`，不要走原厂 Web 升级页。
 
