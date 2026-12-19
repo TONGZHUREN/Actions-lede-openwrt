@@ -42,7 +42,7 @@
 | Cudy TR3000 v1（128MB） | `build-lede-tr3000.yml` | `configs/tr3000.config` | `configs/tr3000-packages.list` | `diy-tr3000.sh` | `192.168.2.1`（主路由） | `LEDE` | `*sysupgrade.bin` | 61440k（自设 60MB） |
 | 斐讯 E1（**AP 模式**） | `build-lede-e1.yml` | `configs/e1.config` | `configs/e1-packages.list` | `diy-e1.sh` | `10.10.10.120`，同网段、关 DHCP（由主路由 `10.10.10.1` 分配） | `14*105` / `1478963250` | `*sysupgrade.bin`（K2 硬件通用） | 7872k |
 
-六者的并发组、缓存键、Artifact 名分开，可同时触发。定时错峰：B70 06:00、N1 06:10、歌华链 06:20、K2P 06:30、TR3000 06:40、E1 06:50（北京时间，每周日，每台间隔 10 分钟）。
+六者的并发组、缓存键、Artifact 名分开，可同时触发。定时错峰：B70 06:07、N1 06:17、歌华链 06:27、K2P 06:37、TR3000 06:47、E1 06:57（北京时间，每周日，每台间隔 10 分钟；**故意避开整点**，因为 GitHub 的 schedule 在整点高负载时会被延迟甚至整批丢弃）。另有一条自愈兜底：看板工作流在周日 08:30–12:00 之间会检查"今天一台都没跑"的机器并自动补触发一次（幂等，不会重复）。
 
 **B70 另有一套旁路由备用配置**（`10.10.10.110`、无线关闭、空密码、自带 DHCP 强制下发网关），放在 `backup/b70-bypass/`，**不参与定时编译**，要用时按该目录 README 手动跑一次即可。
 
@@ -430,7 +430,7 @@ uci set fwupdate.main.keep_config='0'; uci commit fwupdate
 | 插件显示「✗ 未生效」 | feed 里没这个包或名字写错；第三方包确认已写进 `feeds.conf.extra` |
 | 换主题后 LuCI 白屏 | SSH 执行 `uci set luci.main.mediaurlbase='/luci-static/argon'; uci commit luci; /etc/init.d/uhttpd restart`，再清浏览器缓存 |
 | `Prepare feeds` 没看到「已合并 feeds.conf.extra」 | 文件名或位置不对，必须在仓库根目录 |
-| 定时任务没跑 | GitHub 的 cron 只认 UTC 且有排队延迟；仓库连续 60 天无提交会自动暂停 schedule，推一次提交即恢复 |
+| 定时任务没跑 | GitHub 的 cron 只认 UTC 且有排队延迟，**整点高峰会延迟甚至丢弃**；仓库连续 60 天无提交会自动暂停 schedule，推一次提交即恢复；fork 仓库的 schedule 默认也可能被禁（本仓库已确认是 active）。已做两重保险：cron 移到 6:07–6:57，加周日 08:30–12:00 的自愈补跑 |
 
 ### 注意
 

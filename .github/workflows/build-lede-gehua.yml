@@ -14,7 +14,7 @@ on:
         type: boolean
         default: true
   schedule:
-    - cron: "20 22 * * 6"   # UTC 周六 22:20 = 北京时间 周日 06:20
+    - cron: "27 22 * * 6"   # UTC 周六 22:27 = 北京时间 周日 06:27（躲开整点高峰）
 
 permissions:
   contents: read

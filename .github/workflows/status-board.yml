@@ -1,7 +1,9 @@
 name: 编译进度看板
 
-# 作用：读六套构建工作流的最近一次运行状态，刷新 README 顶部的进度表格
-#   ⚪ 还没开始（灰） / 🟡 编译中·排队（黄，带真实百分比） / 🟢 成功（绿） / 🔴 失败（红）
+# 两件事（每 10 分钟一次，六个构建有动静时也会跑）：
+#   1) 自愈补跑：GitHub 的 schedule 在整点高峰会被延迟甚至丢掉，
+#      所以周日北京 08:30-12:00 之间检查「今天一台都没跑」的机器，用 dispatch 补上（幂等，不重复）
+#   2) 刷新 README 顶部的进度表格：⚪ 未开始 / 🟡 排队·编译中（带真实百分比）/ 🟢 成功 / 🔴 失败
 # 只改 README 里 <!-- STATUS:START --> 与 <!-- STATUS:END --> 之间的内容，其它不动。
 
 on:
@@ -18,10 +20,15 @@ on:
       - Build LEDE (Phicomm E1 AP)
     types: [requested, in_progress, completed]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "只检查该补哪几台，不真的触发编译"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
-  actions: read
+  actions: write   # 自愈补跑要能 dispatch 六个构建工作流
 
 concurrency:
   group: status-board
@@ -36,6 +43,15 @@ jobs:
         with:
           ref: master
           fetch-depth: 0
+
+      - name: Catch-up（今天还没跑的机器补触发）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          python3 integration/status/catchup.py
 
       - name: Update status block
         env:
