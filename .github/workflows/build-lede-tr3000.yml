@@ -1,0 +1,360 @@
+name: Build LEDE (Cudy TR3000)
+
+# Cudy TR3000 v1（128MB NAND）：mediatek/filogic，MT7981B，aarch64，256MB RAM
+# ubi 分区 64MB，本工作流把 sysupgrade.bin 上限卡在 60MB
+# 需要 feeds.conf.extra 里的 OpenClash 第三方源，所以会合并它
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: "本次额外插件，逗号或空格分隔（64MB 空间，随便加）"
+        type: string
+        required: false
+        default: ""
+      make_release:
+        description: "编译完成后发布 Release"
+        type: boolean
+        default: true
+  schedule:
+    - cron: "40 23 * * 6"   # UTC 周六 23:40 = 北京时间 周日 07:40
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lede-tr3000-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TARGET_HINT: cudy-tr3000
+  CONFIG_FILE: configs/tr3000.config
+  PKG_FILE: configs/tr3000-packages.list
+  DISABLE_FILE: configs/tr3000-disable.list
+  DIY_SCRIPT: diy-tr3000.sh
+
+jobs:
+  build:
+    name: Compile Cudy TR3000 firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler \
+            fastjar file flex g++-multilib gawk gcc-multilib gettext genisoimage \
+            git gperf help2man intltool jq libc6-dev-i386 libelf-dev libfuse-dev \
+            libglib2.0-dev libgmp-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses-dev libnsl-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool llvm ninja-build p7zip-full patch pkgconf python3 python3-dev \
+            python3-pyelftools python3-setuptools qemu-utils rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs unzip wget xmlto xxd \
+            xz-utils zlib1g-dev zstd
+          sudo apt-get clean
+
+      - name: Prepare feeds
+        run: |
+          set -euo pipefail
+          # feeds.conf.extra 插到 feeds.conf.default 最前面：第三方源同名包优先，
+          # luci-app-openclash 就来自 vernesong/OpenClash
+          if [ -f feeds.conf.extra ]; then
+            { cat feeds.conf.extra; cat feeds.conf.default; } > /tmp/feeds.merged
+            mv /tmp/feeds.merged feeds.conf.default
+            echo "已合并 feeds.conf.extra:"
+            cat feeds.conf.extra
+          fi
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Add extra themes
+        run: |
+          set -uo pipefail
+          # 默认不启用，只是把仓库放进 package/，方便在 tr3000-packages.list 里取消注释就能编
+          add_theme() {
+            name="$1"; repo="$2"; sub="$3"
+            dst="package/$name"
+            rm -rf "$dst"
+            if ! git clone --depth 1 -q "$repo" "$dst"; then
+              echo "✗ $name 克隆失败，跳过（不影响其它包）"; rm -rf "$dst"; return 0
+            fi
+            if [ ! -f "$dst/Makefile" ]; then
+              if [ -n "$sub" ] && [ -f "$dst/$sub/Makefile" ]; then
+                mv "$dst/$sub" "package/.$name.tmp"
+                rm -rf "$dst"
+                mv "package/.$name.tmp" "$dst"
+              else
+                echo "✗ $name 里找不到 Makefile，跳过"; rm -rf "$dst"; return 0
+              fi
+            fi
+            sed -i 's|include \.\./\.\./luci\.mk|include $(TOPDIR)/feeds/luci/luci.mk|' "$dst/Makefile"
+            echo "✓ $name 就位（未启用）"
+          }
+          add_theme luci-theme-neobird https://github.com/thinktip/luci-theme-neobird.git ""
+          add_theme luci-theme-netgear https://github.com/tracemouse/luci-theme-netgear.git "luci-theme-netgear"
+          add_theme luci-theme-edge    https://github.com/kiddin9/luci-theme-edge.git ""
+
+      - name: Load device config
+        run: |
+          if [ -f "$CONFIG_FILE" ]; then
+            echo "使用 $CONFIG_FILE"
+            cp "$CONFIG_FILE" .config
+          else
+            echo "未找到 $CONFIG_FILE，使用内置 Cudy TR3000 配置"
+            cat > .config <<'EOF'
+          CONFIG_TARGET_mediatek=y
+          CONFIG_TARGET_mediatek_filogic=y
+          CONFIG_TARGET_mediatek_filogic_DEVICE_cudy_tr3000-v1=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_TARGET_ROOTFS_TARGZ=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_LUCI_LANG_zh_Hans=y
+          EOF
+          fi
+
+      - name: Apply package selection
+        env:
+          EXTRA_PACKAGES: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          {
+            if [ -f "$PKG_FILE" ]; then sed -e 's/#.*//' "$PKG_FILE"; fi
+            printf '%s\n' "$EXTRA_PACKAGES" | tr ',;' '\n\n'
+          } | tr -d ' \t\r' | sed -E -e 's/=(y|m)$//' -e '/^$/d' | sort -u > /tmp/requested.txt
+
+          echo "本次请求的插件："
+          cat /tmp/requested.txt || true
+          while read -r pkg; do
+            [ -z "$pkg" ] && continue
+            case "$pkg" in
+              CONFIG_*) echo "$pkg=y" >> .config ;;
+              *)        echo "CONFIG_PACKAGE_${pkg}=y" >> .config ;;
+            esac
+          done < /tmp/requested.txt
+
+      - name: DIY script
+        run: |
+          if [ -f "$DIY_SCRIPT" ]; then bash "$DIY_SCRIPT"; else echo "没有 $DIY_SCRIPT，跳过"; fi
+
+      - name: Finalize config
+        run: |
+          set -euo pipefail
+          make defconfig
+          # 基线清理：上游 include/target.mk 的 DEFAULT_PACKAGES.router 会默认塞一批插件
+          # （ssr-plus + xray 等）。清单在 configs/tr3000-disable.list，自己可改。
+          # 规则：只要某个包出现在本次请求清单里，就算在 disable 清单里也保留 —— 装什么你说了算。
+          if [ -f "$DISABLE_FILE" ]; then
+            echo "使用 $DISABLE_FILE 清理上游默认插件"
+            grep -v '^[[:space:]]*#' "$DISABLE_FILE" | tr -d ' \t\r' | sed '/^$/d' | sort -u > /tmp/disable.txt
+          else
+            echo "未找到 $DISABLE_FILE，使用内置清理清单"
+            printf '%s\n' luci-app-ssr-plus xray-core luci-i18n-ssr-plus-zh-cn \
+              luci-app-passwall \
+              luci-app-vsftpd vsftpd luci-app-vlmcsd vlmcsd luci-app-wol wol etherwake \
+              luci-app-filetransfer luci-app-nlbwmon luci-app-accesscontrol luci-app-turboacc \
+              luci-app-arpbind luci-app-autoreboot \
+              luci-theme-design luci-app-design-config > /tmp/disable.txt
+          fi
+          while read -r p; do
+            [ -z "$p" ] && continue
+            if grep -qxF "$p" /tmp/requested.txt; then
+              echo "  ! $p 在你的请求清单里，保留"
+              continue
+            fi
+            sed -i "/^CONFIG_PACKAGE_${p}=/d" .config
+            echo "# CONFIG_PACKAGE_${p} is not set" >> .config
+          done < /tmp/disable.txt
+          make defconfig
+          echo "已按 $DISABLE_FILE 关掉上游默认插件"
+          for must in luci-theme-argon luci-base luci-app-openclash; do
+            if grep -qxF "CONFIG_PACKAGE_${must}=y" .config; then
+              echo "  ✓ ${must} 已启用"
+            else
+              echo "  ✗ ${must} 没有进入配置"
+            fi
+          done
+          cp .config "config.effective-${{ env.TARGET_HINT }}.config"
+          missing=""
+          while read -r pkg; do
+            [ -z "$pkg" ] && continue
+            if [[ "$pkg" == CONFIG_* ]]; then key="$pkg"; else key="CONFIG_PACKAGE_$pkg"; fi
+            if grep -qxF "${key}=y" .config || grep -qxF "${key}=m" .config; then
+              echo "  ✓ ${key}=y"
+            else
+              echo "  ✗ ${key} 未生效"
+              missing="$missing $key"
+            fi
+          done < /tmp/requested.txt
+          if [ -n "$missing" ]; then
+            {
+              echo "### 以下插件未进入配置"
+              echo '```'
+              echo "$missing" | tr ' ' '\n' | sed '/^$/d'
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Cache downloads
+        uses: actions/cache@v6
+        with:
+          path: dl
+          key: lede-dl-${{ env.TARGET_HINT }}-${{ github.run_id }}
+          restore-keys: |
+            lede-dl-${{ env.TARGET_HINT }}-
+            lede-dl-mediatek-
+            lede-dl-ramips-
+
+      - name: Download sources
+        env:
+          CURL_OPTIONS: --speed-limit 1024 --speed-time 60
+        run: |
+          for goal in tools/flock/compile tools/download toolchain/download package/download target/download; do
+            make -j"$(nproc)" "$goal" || make -j1 V=s "$goal"
+          done
+
+      - name: Build firmware
+        run: |
+          make -j"$(( $(nproc) * 2 + 2 ))" || make -j1 V=s
+
+      - name: Verify and collect images
+        run: |
+          set -euo pipefail
+          images=$(dirname "$(find bin/targets -name profiles.json -print -quit)")
+          echo "images dir: $images"
+          (cd "$images" && sha256sum -c sha256sums)
+          mkdir -p firmware
+          cp "$images"/profiles.json "$images"/config.buildinfo "$images"/feeds.buildinfo \
+             "$images"/version.buildinfo firmware/ 2>/dev/null || true
+          find "$images" -maxdepth 1 -type f \
+            \( -name '*.bin' -o -name '*.itb' -o -name '*.img.gz' -o -name '*.tar.gz' \
+               -o -name '*.manifest' -o -name '*.trx' \) \
+            -exec cp {} firmware/ \;
+          git rev-parse HEAD > firmware/source-revision.txt
+          cp "config.effective-${{ env.TARGET_HINT }}.config" firmware/
+          (cd firmware && sha256sum ./* > ../sha256sums)
+          mv sha256sums firmware/
+          ls -lh firmware
+          bin=$(find firmware -name '*sysupgrade.bin' -print -quit || true)
+          if [ -z "$bin" ]; then
+            echo "::error::没有生成 sysupgrade.bin，往上翻日志找 'is too big' 或编译错误那行。"
+            exit 1
+          fi
+          size=$(stat -c%s "$bin")
+          echo "sysupgrade.bin = $size 字节，上限 62914560 字节（60MB，ubi 分区 64MB 留 4MB 余量）"
+          if [ "$size" -gt 62914560 ]; then
+            echo "::error::sysupgrade.bin 超过 60MB 自设上限，从 configs/tr3000-packages.list 去掉几个包重跑"
+            exit 1
+          fi
+          {
+            echo "### 固件"
+            echo '```'
+            ls -1 *.bin *.itb 2>/dev/null || true
+            echo '```'
+            echo "Cudy TR3000 v1（128MB NAND / ubi 64MB / 自设上限 60MB）"
+            echo ""
+            echo "本次自己选的插件："
+            echo '```'
+            cat /tmp/requested.txt 2>/dev/null || echo "(没有额外插件)"
+            echo '```'
+            echo "已按 configs/tr3000-disable.list 关掉上游默认插件。"
+            echo "刷机：U-Boot 恢复模式（按住 reset 上电，电脑设 192.168.1.2，浏览器进 192.168.1.1 上传 sysupgrade.bin）。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: lede-${{ env.TARGET_HINT }}-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-tr3000-${{ github.run_number }}.${{ github.run_attempt }}
+          path: |
+            .config
+            logs/
+            bin/targets/**/*.log
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  release:
+    name: Publish release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.make_release || github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: lede-${{ env.TARGET_HINT }}-${{ github.run_number }}
+          path: firmware
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # 不设 GH_REPO 的话，gh release upload 会去找 git remote，release job 没 checkout 会报
+          # "fatal: not a git repository"
+          GH_REPO: ${{ github.repository }}
+          TZ: Asia/Shanghai
+        run: |
+          set -euo pipefail
+          cd firmware
+          sha256sum -c sha256sums
+          tag="lede-${{ env.TARGET_HINT }}-$(date +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Cudy TR3000 v1 固件，mediatek/filogic，MT7981B，squashfs。128MB NAND / 256MB RAM。
+
+          - 默认地址：http://192.168.2.7（和 B70 .110、N1 .120、歌华链 .5、K2P .6 错开）
+          - 默认 WiFi：lede，无密码（首次登录后请自行设置加密）
+          - 默认主题：Argon
+          - 插件：OpenClash（不含内核，首次进「OpenClash → 内核更新」下载一次）+ ttyd + upnp + mwan3 + ddns
+          - 源码提交：$(cat source-revision.txt)
+          - 配置：config.effective-${{ env.TARGET_HINT }}.config
+          - 校验：同目录 sha256sums
+
+          刷机：U-Boot 恢复模式，按住 reset 上电，电脑设 192.168.1.2，浏览器进 192.168.1.1 上传 sysupgrade.bin。
+          只产出 sysupgrade.bin，没有 factory.bin，原厂 Web 后台的升级入口不吃这个包。
+          EOF
+          # 建 release 走 REST API + 重试；故意不传 target_commitish（历史提交会 403）
+          ok=""
+          for attempt in 1 2 3; do
+            if gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+                 -f tag_name="$tag" \
+                 -f name="LEDE Cudy TR3000 $(date +%Y.%m.%d)" -F draft=false -F prerelease=false \
+                 -F body=@"$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/rel.json" 2> "$RUNNER_TEMP/rel.err"; then
+              ok=1
+              break
+            fi
+            echo "第 $attempt 次创建 Release 失败，响应："
+            cat "$RUNNER_TEMP/rel.err" || true
+            sleep 15
+          done
+          if [ -z "$ok" ]; then
+            echo "::error::创建 Release 连续失败，请看上面打印的响应体"
+            exit 1
+          fi
+          echo "release id=$(jq -r '.id' "$RUNNER_TEMP/rel.json") tag=$tag"
+          gh release upload "$tag" ./* --clobber --repo "$GITHUB_REPOSITORY"

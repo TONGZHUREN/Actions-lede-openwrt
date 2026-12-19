@@ -1,0 +1,43 @@
+# Cudy TR3000 v1 —— 装什么由你决定，这个文件就是唯一的「要装清单」
+#
+# 规则：
+#   1. 一行一个包名，不加 CONFIG_ 前缀，写 luci-app-xxx 就行；
+#   2. 带 # 的行会被忽略，想留备选就注释掉；
+#   3. Actions 页面 dispatch 时 packages 输入框里填的包会跟这里合并；
+#   4. 上游 include/target.mk 默认会塞 ssr-plus / xray-core / vlmcsd / vsftpd / turboacc 等一堆东西，
+#      它们由 configs/tr3000-disable.list 统一关掉；但这里写了某个包，就算它也在 disable 清单里，
+#      也会照样装 —— 以这个文件（和页面输入）为准。
+#
+# 体积参考（ubi 分区 64MB，本工作流把 sysupgrade.bin 上限卡在 60MB）：
+#   LuCI 基础 + 中文 + argon ≈ 10~13 MB
+#   luci-app-openclash（本体，不含内核）≈ +8 MB 压缩后
+#     → OpenClash 的 Meta 内核（约 20MB 未压缩）没有打进镜像，首次进页面「内核更新」下载一次即可
+#   luci-app-passwall + xray-core ≈ +11 MB，还放得下，需要就取消注释
+#   luci-app-ttyd +0.1 MB   luci-app-ddns +0.3 MB   luci-app-upnp +0.1 MB   luci-app-mwan3 +0.4 MB
+#   luci-app-sqm +0.2 MB    luci-app-diskman +0.3 MB   luci-app-statistics +1 MB
+
+# 默认主题，diy-tr3000.sh 会把 LuCI 默认指向它，别删
+luci-theme-argon
+luci-app-argon-config
+
+# LuCI 兼容层：openclash / passwall 这类第三方应用都依赖它
+luci-compat
+
+# 代理（本次要的就是它）
+luci-app-openclash
+
+# 常用小工具
+luci-app-ttyd
+luci-app-upnp
+luci-app-mwan3
+luci-app-ddns
+
+# ↓↓↓ 其余备选，按需取消注释 ↓↓↓
+#luci-app-passwall
+# xray-core 不用显式写，passwall 会自己带；但 disable 清单里有它，写 passwall 时要一起放开
+#luci-app-wol
+#luci-app-diskman
+#luci-app-sqm
+#luci-app-statistics
+#luci-app-ssr-plus
+#luci-i18n-ssr-plus-zh-cn

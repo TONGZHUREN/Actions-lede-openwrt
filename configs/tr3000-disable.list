@@ -1,0 +1,33 @@
+# TR3000 基线清理清单：这些是上游 include/target.mk 的 DEFAULT_PACKAGES.router
+# 自动塞进来的插件，默认全部关掉（省体积、少冲突）。
+#
+# 想留哪个：把那一行删掉（或注释掉），再到 configs/tr3000-packages.list 里加回去。
+# 反过来说，只要某个包出现在本次请求清单（tr3000-packages.list 或 Actions 页面填的
+# packages 输入框）里，这里就算写了也不会被关——以你的选择为准。
+#
+# 注意：openclash 故意不写在这里，因为本次要装它；真要关它，加一行 openclash 即可。
+
+# ---- 代理类（体积杀手，xray-core 单个就十几 MB）----
+luci-app-ssr-plus
+xray-core
+luci-i18n-ssr-plus-zh-cn
+luci-app-passwall
+
+# ---- 文件与网络服务 ----
+luci-app-vsftpd
+vsftpd
+luci-app-vlmcsd
+vlmcsd
+luci-app-wol
+wol
+etherwake
+luci-app-filetransfer
+luci-app-nlbwmon
+luci-app-accesscontrol
+
+# ---- 界面增强 / 小工具 ----
+luci-app-turboacc
+luci-app-arpbind
+luci-app-autoreboot
+luci-theme-design
+luci-app-design-config

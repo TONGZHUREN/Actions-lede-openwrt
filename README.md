@@ -14,7 +14,7 @@
 
 ---
 
-## 四台设备一览
+## 五台设备一览
 
 | 设备 | 工作流 | 设备配置 | 插件清单 | DIY 脚本 | 默认地址 | 无线 | 产物 | 镜像上限 |
 |---|---|---|---|---|---|---|---|---|
@@ -22,8 +22,9 @@
 | 斐讯 N1（**旁路由**） | `build-lede-n1.yml` | `configs/n1.config` | `configs/n1-packages.list` | `diy-n1.sh` | `10.10.10.120`，网关/DNS `10.10.10.1` | **不编译无线** | `*sysupgrade.img.gz` | 无（2GB rootfs） |
 | 歌华链 GHL-R-001 | `build-lede-gehua.yml` | `configs/gehua.config` | `configs/gehua-packages.list` | `diy-gehua.sh` | `192.168.2.5` | `lede` | `*sysupgrade.bin` | 32448k |
 | 斐讯 K2P（精简） | `build-lede-k2p.yml` | `configs/k2p.config` | `configs/k2p-packages.list` | `diy-k2p.sh` | `192.168.2.6` | `lede` | `*sysupgrade.bin` | 15744k |
+| Cudy TR3000 v1（128MB） | `build-lede-tr3000.yml` | `configs/tr3000.config` | `configs/tr3000-packages.list` | `diy-tr3000.sh` | `192.168.2.7` | `lede` | `*sysupgrade.bin` | 61440k（自设 60MB） |
 
-四者的并发组、缓存键、Artifact 名分开，可同时触发。
+五者的并发组、缓存键、Artifact 名分开，可同时触发。定时错峰：B70 07:00、N1 07:10、歌华链 07:20、K2P 07:30、TR3000 07:40（北京时间，每周日）。
 
 **B70 旁路由要点**：WAN 口停用（网线插 LAN 口）、**B70 自己发 DHCP**（地址池 `10.10.10.200`–`10.10.10.249`（50 个），租期 12h）、下发的网关和 DNS 都是 `10.10.10.110`、LAN 上开 `masquerade`、IPv6 关闭、两个射频 `disabled`。所以客户端插上 LAN 口就能直接拿到地址并走代理，**不用改主路由**。代价是主路由的 DHCP 必须关掉（或把它的地址池错开、别和 `10.10.10.200-249` 重叠），否则两个 DHCP 会抢着发地址，终端可能拿到网关指向 `10.10.10.1` 的租约而绕开代理。
 
