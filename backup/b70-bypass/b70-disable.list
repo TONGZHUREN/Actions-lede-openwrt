@@ -1,0 +1,28 @@
+# 上游 DEFAULT_PACKAGES.router 会默认塞进来的包，这里列的都会被强制 "is not set"
+# 规则：只要包名同时出现在 configs/packages.list（或 Actions 页面输入的插件）里，就不关
+# 注意：xray-core 不能写进来！PassWall 的 INCLUDE_Xray 默认 =y 会 select 它，强关会 kconfig 冲突
+# 注意：openclash 已从固件移除，但仍不写进来（写不写都不影响，留着这条注释备忘）
+
+# ---- 代理类 ----
+# ssr-plus 本轮改为明确要装，所以不再写在这里（写了就被强关）
+# luci-app-ssr-plus
+# luci-i18n-ssr-plus-zh-cn
+
+# ---- 被你点名去掉的服务 ----
+luci-app-vsftpd
+vsftpd
+luci-app-vlmcsd
+vlmcsd
+luci-app-wol
+wol
+etherwake
+
+# ---- 上游默认塞进来、用不上的 ----
+luci-app-filetransfer
+luci-app-nlbwmon
+luci-app-accesscontrol
+luci-app-turboacc          # 软件流量分载，和 PassWall/OpenClash 的透明代理容易打架
+luci-app-arpbind
+luci-app-autoreboot
+luci-theme-design
+luci-app-design-config

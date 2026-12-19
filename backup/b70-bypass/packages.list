@@ -1,0 +1,30 @@
+# 一行一个包名，不带 CONFIG_PACKAGE_ 前缀，以 # 开头是注释
+# 改完提交，每次编译都会自动带上；也可以只在这里留空，改在 Actions 页面里临时勾
+
+# 主题
+luci-theme-argon
+luci-app-argon-config
+
+# 额外主题：B70 只有 32MB 镜像上限，主题越多越危险，超限会直接编译失败
+# 实测 netgear + edge 加上 PassWall/OpenClash 会撑破 32768k，先全关，只留 Argon
+#luci-theme-neobird
+#luci-theme-netgear
+#luci-theme-edge
+
+# 代理前端：PassWall + ssr-plus（OpenClash 已整体去掉，省出约 7.75MB）
+# ssr-plus 复用固件里已有的 xray-core（PassWall 带的那个），不会再打第二份核心
+luci-compat
+#luci-app-openclash   # 已去掉
+luci-app-passwall
+luci-app-ssr-plus
+luci-i18n-ssr-plus-zh-cn
+
+# 多 WAN 负载均衡 / 故障切换
+luci-app-mwan3
+
+luci-app-ttyd
+luci-app-ddns
+luci-app-upnp
+#luci-app-wol        # 网络唤醒，已去掉（disable 清单里也关着）
+#luci-app-statistics # 统计报表，collectd + rrdtool 体积不小，先让位给 OpenClash
+#luci-app-diskman   # 磁盘工具，连带 parted/e2fsprogs 一堆依赖，体积换 OpenClash
