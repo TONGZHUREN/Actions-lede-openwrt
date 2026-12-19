@@ -18,19 +18,30 @@ else
   exit 1
 fi
 
-echo "==> 默认 WiFi 名称改为 lede"
-wifi_changed=0
-for f in package/kernel/mac80211/files/lib/wifi/mac80211.sh \
-         package/network/config/wifi-scripts/files/lib/wifi/mac80211.sh; do
-  [ -f "$f" ] || continue
-  sed -i -E 's/\|\|[[:space:]]*ssid="(LEDE|OpenWrt)"/|| ssid="lede"/' "$f"
-  sed -i -E "s/(\.ssid=)'(LEDE|OpenWrt)'/\1'lede'/g" "$f"
-  wifi_changed=1
-  echo "    处理 $f"
-done
-if [ "$wifi_changed" = 0 ]; then
-  echo "警告：没找到 mac80211.sh，WiFi 默认名保持上游默认（N1 的 BCM43455 需要 brcmfmac 固件）"
+echo "==> N1 不编译无线：从设备定义里剔除 brcmfmac 驱动与 wpad"
+mk="target/linux/amlogic/image/mesongx.mk"
+if [ ! -f "$mk" ]; then
+  echo "错误：找不到 $mk"
+  exit 1
 fi
+# 上游定义：
+#   DEVICE_PACKAGES := kmod-phy-realtek kmod-brcmfmac \
+#       brcmfmac-firmware-43455-sdio-phicomm-n1 wpad-openssl
+# 整块重写成只保留有线 PHY，避免 defconfig 又把无线包带回来
+sed -i '/^define Device\/phicomm_n1$/,/^endef$/c\
+define Device/phicomm_n1\n\
+\tDEVICE_VENDOR := Phicomm\n\
+\tUBOOT_DEVICE_NAME := phicomm-n1\n\
+\tDEVICE_PACKAGES := kmod-phy-realtek\n\
+\tTARGET_DEVICES += phicomm_n1\n\
+endef' "$mk"
+if grep -A6 '^define Device/phicomm_n1$' "$mk" | grep -qE 'brcmfmac|wpad'; then
+  echo "错误：设备定义里还有无线包，替换失败"
+  grep -A6 '^define Device/phicomm_n1$' "$mk" || true
+  exit 1
+fi
+echo "    OK：phicomm_n1 的 DEVICE_PACKAGES 只剩 kmod-phy-realtek"
+echo "    （configs/n1.config 里另有 is not set 兜底）"
 
 echo "==> 默认主题设为 Argon"
 theme_dir="$(find feeds package -maxdepth 4 -type d -name luci-theme-argon 2>/dev/null | head -n1 || true)"
