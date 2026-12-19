@@ -81,8 +81,9 @@ echo "==> 写入 B70 旁路由出厂配置 + 关闭无线"
 mkdir -p files/etc/uci-defaults
 cat > files/etc/uci-defaults/97-bypass-router <<'EOF'
 # ============ B70 旁路由出厂配置 ============
-# 拓扑：主路由 = 10.10.10.1（拨号 + DHCP），B70 = 10.10.10.110（只做代理/分流，无线关闭）
+# 拓扑：主路由 = 10.10.10.1（只拨号，DHCP 请关掉），B70 = 10.10.10.110（发 DHCP + 代理/分流，无线关闭）
 # 网线插 B70 的 LAN 口（不要插 WAN 口：WAN 在这里被停用了）
+# 客户端由 B70 发地址，网关/DNS 都是 10.10.10.110
 
 # --- 1. LAN：静态 IP，网关和 DNS 都指向主路由 ---
 uci -q set network.lan.proto='static'
@@ -101,8 +102,14 @@ uci -q set network.wan.proto='none'
 uci -q set network.wan.disabled='1'
 uci -q delete network.wan6 2>/dev/null || true
 
-# --- 3. 本机不跑 DHCP / RA，绝不和主路由抢地址 ---
-uci -q set dhcp.lan.ignore='1'
+# --- 3. 本机自己发 DHCP，网关和 DNS 都指向自己 ---
+# 客户端拿到 10.10.10.110 当网关/DNS，流量直接进 B70 做代理分流，不用动主路由
+# 注意：主路由的 DHCP 必须关掉，或把地址池错开，否则两个 DHCP 抢着发地址
+uci -q set dhcp.lan.ignore='0'
+uci -q set dhcp.lan.start='100'
+uci -q set dhcp.lan.limit='150'
+uci -q set dhcp.lan.leasetime='12h'
+uci -q set dhcp.lan.dhcp_option='3,10.10.10.110 6,10.10.10.110'
 uci -q set dhcp.lan.dhcpv6='disabled'
 uci -q set dhcp.lan.ra='disabled'
 uci -q set dhcp.lan.ndp='disabled'
@@ -133,6 +140,6 @@ uci -q commit wireless || true
 exit 0
 EOF
 chmod +x files/etc/uci-defaults/97-bypass-router
-echo "    已写入 97-bypass-router（.3 静态 IP、网关/DNS 指向 .1、停 WAN、关 DHCP/RA/IPv6、LAN 开 NAT、关无线）"
+echo "    已写入 97-bypass-router（.110 静态 IP、网关/DNS 指向 .1、停 WAN、发 DHCP(100-249，网关DNS指自己)、LAN 开 NAT、关无线）"
 
 echo "==> diy.sh 完成"

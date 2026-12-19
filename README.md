@@ -18,14 +18,14 @@
 
 | 设备 | 工作流 | 设备配置 | 插件清单 | DIY 脚本 | 默认地址 | 无线 | 产物 | 镜像上限 |
 |---|---|---|---|---|---|---|---|---|
-| 极路由 B70（**旁路由**） | `build-lede.yml` | `configs/lede.config` | `configs/packages.list` | `diy.sh` | `10.10.10.110`，网关/DNS `10.10.10.1` | **关闭** | `*factory.bin` / `*sysupgrade.bin` | 32768k |
+| 极路由 B70（**旁路由**） | `build-lede.yml` | `configs/lede.config` | `configs/packages.list` | `diy.sh` | `10.10.10.110`，上行网关/DNS `10.10.10.1`，自带 DHCP | **关闭** | `*factory.bin` / `*sysupgrade.bin` | 32768k |
 | 斐讯 N1（**旁路由**） | `build-lede-n1.yml` | `configs/n1.config` | `configs/n1-packages.list` | `diy-n1.sh` | `10.10.10.120`，网关/DNS `10.10.10.1` | **不编译无线** | `*sysupgrade.img.gz` | 无（2GB rootfs） |
 | 歌华链 GHL-R-001 | `build-lede-gehua.yml` | `configs/gehua.config` | `configs/gehua-packages.list` | `diy-gehua.sh` | `192.168.2.5` | `lede` | `*sysupgrade.bin` | 32448k |
 | 斐讯 K2P（精简） | `build-lede-k2p.yml` | `configs/k2p.config` | `configs/k2p-packages.list` | `diy-k2p.sh` | `192.168.2.6` | `lede` | `*sysupgrade.bin` | 15744k |
 
 四者的并发组、缓存键、Artifact 名分开，可同时触发。
 
-**B70 旁路由要点**：WAN 口停用（网线插 LAN 口）、本机不跑 DHCP/RA、LAN 上开 `masquerade`、IPv6 关闭、两个射频 `disabled`。客户端要用代理，就在主路由 DHCP 里把网关和 DNS 一起指向 `10.10.10.110`。
+**B70 旁路由要点**：WAN 口停用（网线插 LAN 口）、**B70 自己发 DHCP**（地址池 `10.10.10.100`–`10.10.10.249`，租期 12h）、下发的网关和 DNS 都是 `10.10.10.110`、LAN 上开 `masquerade`、IPv6 关闭、两个射频 `disabled`。所以客户端插上 LAN 口就能直接拿到地址并走代理，**不用改主路由**。代价是主路由的 DHCP 必须关掉（或把它的地址池错开、别和 `10.10.10.100-249` 重叠），否则两个 DHCP 会抢着发地址，终端可能拿到网关指向 `10.10.10.1` 的租约而绕开代理。
 
 **N1 旁路由要点**：`10.10.10.120`，网关/DNS 指向 `10.10.10.1`；同样停 WAN、关 DHCP/RA/IPv6、LAN 开 `masquerade`。**无线不编译**：`diy-n1.sh` 会把 `target/linux/amlogic/image/mesongx.mk` 里 `phicomm_n1` 的 `DEVICE_PACKAGES` 重写成只留 `kmod-phy-realtek`，剔掉 `kmod-brcmfmac`、`brcmfmac-firmware-43455-sdio-phicomm-n1`、`wpad-openssl`；`configs/n1.config` 里再用 `is not set` 兜一层。所以固件里没有 wireless 菜单、也没有 hostapd/wpad，省体积也少攻击面。**要让全网都走 N1**，在主路由 `10.10.10.1` 的 DHCP 设置里把「网关」和「DNS」都发 `10.10.10.120`，客户端重新拿一次租约即可；只改单机网关则是分流模式。
 
@@ -196,7 +196,7 @@ diy.sh  diy-n1.sh  diy-gehua.sh  diy-k2p.sh
 | 网关 / DNS | `10.10.10.1` | `10.10.10.1` | 上游默认 | 上游默认 |
 | 无线 | 关闭 | 不编译（无无线包） | `lede` | `lede` |
 | 默认主题 | Argon | Argon | Argon | Argon |
-| 旁路由 | 是（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 是（同上，无线保留） | 否 | 否 |
+| 旁路由 | 是（停 WAN、发 DHCP、LAN NAT、关 IPv6） | 是（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 否 | 否 |
 
 脚本会校验替换是否真的命中（`config_generate` 里的默认 IP、`mac80211.sh` 里的 `ssid="LEDE"`），B70 版没命中就 `exit 1` 让构建失败——比默默编出一个 `192.168.1.1` 的固件好排查。
 
