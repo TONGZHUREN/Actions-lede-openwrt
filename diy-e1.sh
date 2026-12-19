@@ -16,7 +16,7 @@ if [ ! -f "$gen" ]; then
   exit 1
 fi
 sed -i 's/ipaddr:-"192\.168\.1\.1"/ipaddr:-"10.10.10.120"/' "$gen"
-if grep -q 'ipaddr:-"10\.10\.10\.10"' "$gen"; then
+if grep -q 'ipaddr:-"10\.10\.10\.120"' "$gen"; then
   echo "    OK"
 else
   echo "错误：config_generate 里的默认 IP 没替换成功，上游写法可能变了"
