@@ -11,12 +11,13 @@ luci-app-argon-config
 #luci-theme-netgear
 #luci-theme-edge
 
-# 代理前端：只留 PassWall
-# OpenClash 已去掉（含 10.4MB 的 GeoSite.dat 和两套面板，压缩后约 7.75MB，全砍）
-# ssr-plus 仍在 configs/b70-disable.list 里强制关闭，本次不装
+# 代理前端：PassWall + ssr-plus（OpenClash 已整体去掉，省出约 7.75MB）
+# ssr-plus 复用固件里已有的 xray-core（PassWall 带的那个），不会再打第二份核心
 luci-compat
 #luci-app-openclash   # 已去掉
 luci-app-passwall
+luci-app-ssr-plus
+luci-i18n-ssr-plus-zh-cn
 
 # 多 WAN 负载均衡 / 故障切换
 luci-app-mwan3
