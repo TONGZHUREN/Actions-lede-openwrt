@@ -422,3 +422,7 @@ uci set fwupdate.main.keep_config='0'; uci commit fwupdate
 - 私有仓库 runner 只有 2 核，建议 fork 成公开仓库跑。
 - 发布环节用 REST API 建 release（带 3 次重试），上传走 `gh release upload --repo`；建 release 时**不传 `target_commitish`**——指向「已不是分支 tip 的历史提交」会 403。
 - 本仓库只保留 4 个自建 workflow，上游按平台拆的那十几个已删除。
+
+---
+
+改配置的完整时间线（谁在哪天改了什么）见仓库根目录 [更新说明.md](./更新说明.md)：一天一个大版本，1.0.x 是 12-18、2.0.x 是 12-19、3.0.x 是 12-20。
