@@ -393,6 +393,7 @@ jobs:
           - 默认地址：http://192.168.2.1
           - 默认 WiFi：LEDE，无密码（首次登录后请自行设置加密）
           - 默认主题：Argon
+          - 登录密码：root / password（所有机型统一，进后台第一件事请改掉）
           - WAN：默认 DHCP（光猫拨号/路由模式）；PPPoE 请到 网络 → 接口 → WAN 改成 pppoe 填宽带账号
           - DHCP 服务：开启，地址池 192.168.2.100-249，下发的网关和 DNS 都是 192.168.2.1
           - 插件：PassWall、SSR-Plus（xray 核心已打包）、mwan3、ttyd、ddns、upnp、Argon + 配置页

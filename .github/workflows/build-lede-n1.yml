@@ -287,6 +287,7 @@ jobs:
           - 默认地址：http://192.168.2.2（旁路由；主路由 B70 为 192.168.2.1）
           - 默认 WiFi：LEDE，无密码
           - 默认主题：Argon
+          - 登录密码：root / password（所有机型统一，进后台第一件事请改掉）
           - 内置：OpenClash + PassWall + TTYD + DDNS + WOL + 流量统计 + DiskMan
           - 源码提交：$(cat source-revision.txt)
           - 配置：config.effective-${{ env.TARGET_HINT }}.config

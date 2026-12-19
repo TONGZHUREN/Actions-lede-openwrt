@@ -223,9 +223,12 @@ ssh root@192.168.2.1 "opkg install --force-reinstall /tmp/bin/targets/*/*/packag
 | 网关 / DNS | 它自己就是网关 | `10.10.10.1` | 它自己就是网关 | 它自己就是网关 | 它自己就是网关 |
 | 无线 | `LEDE` | 不编译（无无线包） | `LEDE` | `LEDE` | `LEDE` |
 | 默认主题 | Argon | Argon | Argon | Argon | Argon |
+| 默认密码 | `password` | `password` | `password` | `password` | `password` |
 | 角色 | 主路由（拨号 + DHCP） | 旁路由（停 WAN、关 DHCP、LAN NAT、关 IPv6） | 主路由（拨号 + DHCP） | 主路由（拨号 + DHCP） | 主路由（拨号 + DHCP） |
 
 脚本会校验替换是否真的命中（`config_generate` 里的默认 IP、`mac80211.sh` 里的 `ssid="LEDE"`），B70 版没命中就 `exit 1` 让构建失败——比默默编出一个 `192.168.1.1` 的固件好排查。
+
+**默认密码**：五个 DIY 脚本都会把 `root` 的密码改成 `password`（MD5 crypt `$1$Z8lede$1ZtnTheMVirBTUg0mzo6l/`）——既直接改进镜像里的 `package/base-files/files/etc/shadow`（全新刷机立即可用），也写一份 `files/etc/uci-defaults/98-root-password`（保留配置升级时再覆盖一次）。注意这个密码是公开写在本仓库里的，刷完第一件事就是进 系统 → 管理权 改掉。
 
 默认主题 Argon 靠两层保证：
 

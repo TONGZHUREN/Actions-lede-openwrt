@@ -127,4 +127,24 @@ EOF
 chmod +x files/etc/uci-defaults/98-bypass-router
 echo "    已写入 98-bypass-router（10.10.10.120、网关/DNS 10.10.10.1、停 WAN、关 DHCP/RA/IPv6、LAN 开 NAT）"
 
+echo "==> 默认 root 密码设为 password"
+PWHASH='$1$Z8lede$1ZtnTheMVirBTUg0mzo6l/'   # MD5 crypt of "password"
+shadow="package/base-files/files/etc/shadow"
+if [ -f "$shadow" ]; then
+  sed -i "s|^root:[^:]*:|root:${PWHASH}:|" "$shadow"
+  echo "    已写入 $shadow"
+else
+  echo "    警告：$shadow 不存在，只靠首次启动脚本兜底"
+fi
+mkdir -p files/etc/uci-defaults
+cat > files/etc/uci-defaults/98-root-password <<'PWDEOF'
+# 统一 root 密码 = password（MD5 crypt），从旧固件保留配置升级也会被覆盖
+if [ -f /etc/shadow ]; then
+  sed -i 's|^root:[^:]*:|root:$1$Z8lede$1ZtnTheMVirBTUg0mzo6l/:|' /etc/shadow
+fi
+exit 0
+PWDEOF
+chmod +x files/etc/uci-defaults/98-root-password
+echo "    已写入 files/etc/uci-defaults/98-root-password"
+
 echo "==> diy-n1.sh 完成"

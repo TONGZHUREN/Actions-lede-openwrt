@@ -325,6 +325,7 @@ jobs:
           - 默认地址：http://192.168.2.1（主路由：WAN 拨号 + DHCP 池 192.168.2.100-249 + 无线 LEDE）
           - 默认 WiFi：LEDE，无密码（首次登录后请自行设置加密）
           - 默认主题：Argon
+          - 登录密码：root / password（所有机型统一，进后台第一件事请改掉）
           - 只带 LuCI 中文 + Argon，没有代理、没有 FTP/KMS/网络唤醒
           - 源码提交：$(cat source-revision.txt)
           - 配置：config.effective-${{ env.TARGET_HINT }}.config
