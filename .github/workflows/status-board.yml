@@ -25,6 +25,10 @@ on:
         description: "只检查该补哪几台，不真的触发编译"
         type: boolean
         default: false
+      force:
+        description: "跳过「周日 08:30-12:00」时间闸门，立刻补跑（幂等，跑过的不重复）"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -49,6 +53,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ inputs.dry_run }}
+          CATCHUP_FORCE: ${{ inputs.force }}
         run: |
           set -euo pipefail
           python3 integration/status/catchup.py

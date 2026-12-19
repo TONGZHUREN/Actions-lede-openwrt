@@ -18,6 +18,8 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "TONGZHUREN/Actions-lede-openwrt")
 TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
 REF = os.environ.get("CATCHUP_REF", "master")
 DRY_RUN = (os.environ.get("DRY_RUN", "") or "").strip().lower() in ("1", "true", "yes", "on")
+# 手动救急用：跳过「周日 + 08:30-12:00」的时间闸门（幂等判断照旧，不会重复触发）
+FORCE = (os.environ.get("CATCHUP_FORCE", "") or "").strip().lower() in ("1", "true", "yes", "on")
 API = "https://api.github.com"
 BJ = timezone(timedelta(hours=8))
 
@@ -71,13 +73,17 @@ def parse_utc(ts):
 def main():
     now = datetime.now(BJ)
 
-    if now.weekday() != 6:
-        print("今天不是周日（北京），不补跑")
-        return 0
+    if not FORCE:
+        if now.weekday() != 6:
+            print("今天不是周日（北京），不补跑（要强制补跑就把 CATCHUP_FORCE 设成 1）")
+            return 0
 
-    if not (WIN_START <= (now.hour, now.minute) < WIN_END):
-        print("不在补跑窗口内（周日 08:30-12:00 北京时间），现在是 %s" % now.strftime("%m-%d %H:%M"))
-        return 0
+        if not (WIN_START <= (now.hour, now.minute) < WIN_END):
+            print("不在补跑窗口内（周日 08:30-12:00 北京时间），现在是 %s（要强制补跑就把 CATCHUP_FORCE 设成 1）"
+                  % now.strftime("%m-%d %H:%M"))
+            return 0
+    else:
+        print("::warning::CATCHUP_FORCE 已开启，跳过时间闸门检查")
 
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
     print("补跑检查：北京 %s，今天起点 UTC %s%s"
