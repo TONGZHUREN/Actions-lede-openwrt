@@ -1,0 +1,38 @@
+#!/bin/sh
+# 首次开机 / 每次 sysupgrade 后执行一次：生成 /etc/config/fwupdate 并装 cron 行
+# 默认 enabled=0（备用状态，不会自动刷）；要开启就改 enabled=1 或跑 fw-autoupdate update
+# __MATCH__ / __CRON__ 由 integration/fwupdate/install.sh 在编译时替换
+
+CONF=/etc/config/fwupdate
+
+if [ ! -f "$CONF" ]; then
+  cat >"$CONF" <<'EOF'
+config fwupdate 'main'
+	option enabled '0'
+	option repo 'TONGZHUREN/Actions-lede-openwrt'
+	option match '__MATCH__'
+	option keep_config '1'
+	option action 'update'
+	option proxy ''
+EOF
+  echo "fwupdate: 已生成 $CONF（enabled=0，备用）"
+else
+  # 已存在（保留用户改动），只补缺失项
+  uci -q get fwupdate.main.match   >/dev/null || uci -q set fwupdate.main.match='__MATCH__'
+  uci -q get fwupdate.main.repo    >/dev/null || uci -q set fwupdate.main.repo='TONGZHUREN/Actions-lede-openwrt'
+  uci -q get fwupdate.main.enabled >/dev/null || uci -q set fwupdate.main.enabled='0'
+  uci -q commit fwupdate 2>/dev/null || true
+fi
+
+chmod +x /usr/bin/fw-autoupdate 2>/dev/null || true
+
+# 定时任务：默认每周六凌晨跑一次（enabled=0 时脚本会立刻退出）
+mkdir -p /etc/crontabs
+if ! grep -q 'fw-autoupdate' /etc/crontabs/root 2>/dev/null; then
+  echo '__CRON__ /usr/bin/fw-autoupdate update' >> /etc/crontabs/root
+  echo "fwupdate: 已加入 cron（__CRON__）"
+fi
+/etc/init.d/cron enable 2>/dev/null || true
+/etc/init.d/cron restart 2>/dev/null || true
+
+exit 0

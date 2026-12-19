@@ -142,4 +142,11 @@ PWDEOF
 chmod +x files/etc/uci-defaults/98-root-password
 echo "    已写入 files/etc/uci-defaults/98-root-password"
 
+echo "==> 安装 fwupdate（OTA 自动更新，默认关闭备用）"
+if [ -f integration/fwupdate/install.sh ]; then
+  bash integration/fwupdate/install.sh 'lede-gehua-ghl-r-001-' '22 4 * * 6' || echo "    警告：fwupdate 安装失败，跳过"
+else
+  echo "    跳过：integration/fwupdate 不存在"
+fi
+
 echo "==> diy-gehua.sh 完成"

@@ -1,0 +1,109 @@
+#!/bin/sh
+# ============================================================================
+# fw-autoupdate —— 从 GitHub Releases 拉本机最新固件并在线升级
+#
+# 用法：
+#   fw-autoupdate check    只检查，打印有没有新版（不下载、不刷）
+#   fw-autoupdate update   检查 + 下载 + 校验 + sysupgrade（默认）
+#   fw-autoupdate force    无视版本标记，强制刷最新一版
+#
+# 配置：/etc/config/fwupdate（由 uci-defaults 99-fwupdate 生成，默认 enabled=0）
+# 日志：/etc/fw-autoupdate.log
+# 版本标记：/etc/fw-version（sysupgrade 默认保留 /etc，所以不会被清掉）
+# ============================================================================
+
+CFG=/etc/config/fwupdate
+MARK=/etc/fw-version
+LOG=/etc/fw-autoupdate.log
+WORK=/tmp/fwau
+MODE=${1:-update}
+API=https://api.github.com
+
+log() { echo "$(date '+%F %T') $*" >>"$LOG"; }
+say() { echo "$*"; log "$*"; }
+
+[ -f "$CFG" ] || { say "没有 $CFG，跳过"; exit 0; }
+
+enabled=$(uci -q get fwupdate.main.enabled)
+repo=$(uci -q get fwupdate.main.repo)
+match=$(uci -q get fwupdate.main.match)
+keep=$(uci -q get fwupdate.main.keep_config); keep=${keep:-1}
+proxy=$(uci -q get fwupdate.main.proxy)
+action=$(uci -q get fwupdate.main.action); action=${action:-update}
+
+[ -n "$repo" ] && [ -n "$match" ] || { say "repo/match 未配置，跳过"; exit 0; }
+# 定时任务只有 enabled=1 才真正刷；手动跑 check 不需要 enabled
+if [ "$MODE" = "update" ] && [ "$enabled" != "1" ]; then
+  exit 0
+fi
+
+[ -n "$proxy" ] && { http_proxy="$proxy"; https_proxy="$proxy"; export http_proxy https_proxy; }
+
+# 简单互斥，避免 cron 和手点撞车
+LOCK=/tmp/.fw-autoupdate.lock
+if ! mkdir "$LOCK" 2>/dev/null; then
+  say "已有实例在跑，退出"; exit 0
+fi
+trap 'rm -rf "$LOCK" 2>/dev/null' EXIT INT TERM
+cleanup_tmp() { rm -rf "$WORK" "$WORK.json" "$WORK.bin" 2>/dev/null; }
+
+fetch() { # fetch <url> <outfile>
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --connect-timeout 15 --max-time 120 -o "$2" "$1"
+  else
+    uclient-fetch -q -T 120 -O "$2" "$1"
+  fi
+}
+
+say "==> 检查最新固件（$repo / $match）"
+fetch "$API/repos/$repo/releases?per_page=30" "$WORK.json" || { say "取 release 列表失败（网络/限流），下次再试"; exit 1; }
+
+tag=$(grep -o '"tag_name": *"[^"]*"' "$WORK.json" | sed 's/.*"\([^"]*\)"$/\1/' | grep -- "$match" | head -n1)
+url=$(grep -o '"browser_download_url": *"[^"]*"' "$WORK.json" | sed 's/.*"\(http[^"]*\)"$/\1/' \
+      | grep -- "$match" | grep -E 'sysupgrade\.(bin|img\.gz|itb)$' | head -n1)
+
+if [ -z "$tag" ] || [ -z "$url" ]; then
+  say "release 列表里没找到 $match 的 sysupgrade 产物"; exit 1
+fi
+
+cur=$(cat "$MARK" 2>/dev/null)
+say "本机版本：${cur:-未知}　远端最新：$tag"
+# 第一次跑（没有版本标记）：只把当前最新版记成基线，不刷 —— 免得一开启就把同版本再刷一遍
+if [ -z "$cur" ] && [ "$MODE" != "force" ]; then
+  echo "$tag" >"$MARK"
+  say "首次运行，已把 $tag 记为基线（不升级）；以后有新版本才刷"
+  exit 0
+fi
+if [ "$tag" = "$cur" ] && [ "$MODE" != "force" ]; then
+  say "已是最新，无需升级"; exit 0
+fi
+if [ "$MODE" = "check" ]; then
+  say "有新版本可升级：$tag"; say "  下载地址：$url"; exit 0
+fi
+if [ "$action" = "check" ]; then
+  say "配置里 action=check，只提示不升级"; exit 0
+fi
+
+say "开始下载：$url"
+fetch "$url" "$WORK.bin" || { say "下载失败"; exit 1; }
+size=$(wc -c <"$WORK.bin" 2>/dev/null || echo 0)
+[ "$size" -gt 1024 ] || { say "文件太小（$size 字节），放弃"; exit 1; }
+free=$(df -k /tmp 2>/dev/null | awk 'NR==2{print $4}')
+need=$((size / 1024))
+if [ -n "$free" ] && [ "$free" -lt $((need * 2)) ]; then
+  say "内存盘空间不足（镜像约 ${need}KB，需要约 $((need * 2))KB，剩 ${free}KB），放弃"; cleanup_tmp; exit 1
+fi
+say "已下载 $size 字节，做板型校验"
+if ! sysupgrade -T "$WORK.bin" >>"$LOG" 2>&1; then
+  say "镜像校验不通过（板型不符或文件损坏），放弃升级"; cleanup_tmp; exit 1
+fi
+
+echo "$tag" >"$MARK"
+say "校验通过，开始刷写（keep_config=$keep）"
+# 刷写过程中不要删镜像，交给 sysupgrade 自己处理
+if [ "$keep" = "1" ]; then
+  sysupgrade -q "$WORK.bin"
+else
+  sysupgrade -q -n "$WORK.bin"
+fi
+say "sysupgrade 已下发，即将重启"

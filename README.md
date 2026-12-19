@@ -345,6 +345,60 @@ ssh root@192.168.2.1 "opkg install --force-reinstall /tmp/bin/targets/*/*/packag
 
 通用：刷前先 `sha256sum -c sha256sums`，全程别断电。
 
+### 固件自动更新（fwupdate，默认关闭备用）
+
+六台机的固件里都预装了 `/usr/bin/fw-autoupdate`，开机后由一个 `99-fwupdate` 脚本生成 `/etc/config/fwupdate` 并加一条 cron，**默认 `enabled=0`，不会自己刷**，需要哪台就手动开哪台。
+
+| 项目 | 说明 |
+|---|---|
+| 程序 | `/usr/bin/fw-autoupdate` |
+| 配置 | `/etc/config/fwupdate`（`enabled` / `repo` / `match` / `keep_config` / `proxy` / `action`） |
+| 版本标记 | `/etc/fw-version`（sysupgrade 默认保留 `/etc`，升级后不会丢） |
+| 日志 | `/etc/fw-autoupdate.log` |
+| 定时 | 每台错开的 cron 行，已在 `/etc/crontabs/root` 里 |
+| 源 | 本仓库 GitHub Releases，按 tag 前缀认机型 |
+
+**怎么开**（任选一种）
+
+```sh
+# 1) 打开定时自动更新（保留配置刷写）
+uci set fwupdate.main.enabled='1'; uci commit fwupdate
+
+# 2) 只检查有没有新版，不刷
+fw-autoupdate check
+
+# 3) 立刻刷最新一版（保留配置）
+fw-autoupdate update
+
+# 4) 强制刷（无视版本标记，用于回滚或重刷同版本）
+fw-autoupdate force
+
+# 5) 不保留配置干净刷：uci set fwupdate.main.keep_config='0'
+```
+
+**机型对应关系**（`match` 已在编译时写死，正常不用改）
+
+| 机型 | match（tag 前缀） | cron |
+|---|---|---|
+| B70 | `lede-hiwifi-hc5962-` | `12 4 * * 6` |
+| N1 | `lede-phicomm-n1-` | `02 4 * * 6` |
+| 歌华链 | `lede-gehua-ghl-r-001-` | `22 4 * * 6` |
+| K2P | `lede-phicomm-k2p-` | `32 4 * * 6` |
+| TR3000 | `lede-cudy-tr3000-` | `42 4 * * 6` |
+| E1 | `lede-phicomm-e1-` | `52 4 * * 6` |
+
+**行为细节**
+
+- 第一次运行只把当前最新版记成基线（写 `/etc/fw-version`），**不会立刻重刷一遍同版本**；之后 tag 变了才动手。
+- 下载完先 `sysupgrade -T` 校验板型，不匹配/文件坏直接放弃，不会把错型号的镜像刷进去。
+- 会检查 `/tmp` 剩余内存（镜像大小的 2 倍），不够就不下，避免 64MB RAM 的 E1/K2P 撑爆。
+- 有 `mkdir` 互斥锁，cron 和手动同时触发只会跑一个。
+- 国内直连 `api.github.com` 常常超时，可以在配置里填代理：`uci set fwupdate.main.proxy='http://10.10.10.1:7890'`。
+- 匿名 API 限流 60 次/小时（按出口 IP），六台一天各一次完全够；**别把 cron 改成每小时**。
+- 想彻底停掉：`uci set fwupdate.main.enabled='0'`（cron 行留着也无害，脚本进来就退出）。
+
+**前提**：仓库里必须真的有 Release（tag 存在但 Release 被删的话，脚本会报「没找到产物」然后退出，不会瞎刷）。
+
 ### 排错
 
 | 现象 | 原因 / 处理 |
