@@ -5,16 +5,16 @@
 <!-- STATUS:START -->
 ### 编译进度看板
 
-> 自动刷新，每 10 分钟一次（最近更新 **2026-12-20 07:30** 北京时间）。🟢 成功　🔴 失败／取消　🟡 编译中／排队　⚪ 还没开始
+> 自动刷新，每 10 分钟一次（最近更新 **2026-12-20 08:29** 北京时间）。🟢 成功　🔴 失败／取消　🟡 编译中／排队　⚪ 还没开始
 > 百分比 = 本次运行里**已完成的构建步骤 ÷ 总步骤**，编译过程中会实时往上走；点机型名直达那次运行的日志。
 
 | 设备 | 状态 | 进度 | 最近一次 | 耗时 |
 |---|---|---|---|---|
-| [极路由 B70](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/50553975607) | 🟡 编译中 | `█░░░░░░░░░` 12% | 12-20 07:30 | 已跑 0 分钟 |
-| 斐讯 N1 | ⚪ 还没跑过 | `░░░░░░░░░░` 0% | — | — |
-| 歌华链 GHL-R-001 | ⚪ 还没跑过 | `░░░░░░░░░░` 0% | — | — |
-| 斐讯 K2P | ⚪ 还没跑过 | `░░░░░░░░░░` 0% | — | — |
-| Cudy TR3000 | ⚪ 还没跑过 | `░░░░░░░░░░` 0% | — | — |
+| [极路由 B70](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/50553975607) | 🟢 成功 | `██████████` 100% | 12-20 07:30 | 58 分钟 |
+| [斐讯 N1](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/50554593638) | 🟡 编译中 | `██████░░░░` 67% | 12-20 07:36 | 已跑 52 分钟 |
+| [歌华链 GHL-R-001](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/50555987629) | 🟡 编译中 | `██████░░░░` 67% | 12-20 07:51 | 已跑 37 分钟 |
+| [斐讯 K2P](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/50557407909) | 🟡 编译中 | `██████░░░░` 67% | 12-20 08:06 | 已跑 22 分钟 |
+| [Cudy TR3000](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/50558801526) | 🟡 编译中 | `██████░░░░` 61% | 12-20 08:21 | 已跑 7 分钟 |
 | 斐讯 E1 | ⚪ 还没跑过 | `░░░░░░░░░░` 0% | — | — |
 
 <!-- STATUS:END -->
