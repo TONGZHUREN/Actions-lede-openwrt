@@ -45,6 +45,31 @@ for f in $(grep -rl 'select PACKAGE_iptables-mod-tproxy' feeds package 2>/dev/nu
   sed -i '/select PACKAGE_iptables-mod-tproxy/d; /select PACKAGE_iptables-mod-extra/d' "$f"
 done
 
+echo "==> 从 DEFAULT_PACKAGES.router 里摘掉 iptables-mod-tproxy / iptables-mod-extra"
+# 上游 include/target.mk 把这俩写死在 DEFAULT_PACKAGES.router 里，会变成 CONFIG_DEFAULT_* 符号，
+# 而 PACKAGE_* 又是 "default y if DEFAULT_*" —— 所以 .config 里写 is not set 同样压不住，
+# iptables 本体关掉后它们仍然进装包列表，装包阶段就报
+#   ERROR: unable to select packages: iptables (no such package), required by: iptables-mod-extra-...[iptables]
+# 只能从源头把这两项从默认包里摘掉。
+tmk="include/target.mk"
+if [ ! -f "$tmk" ]; then
+  echo "错误：找不到 $tmk"
+  exit 1
+fi
+if grep -q 'iptables-mod-tproxy' "$tmk"; then
+  sed -i -E 's/[[:space:]]*iptables-mod-tproxy[[:space:]]+iptables-mod-extra//' "$tmk"
+  sed -i -E 's/[[:space:]]+iptables-mod-(tproxy|extra)([[:space:]]|$)/\2/g' "$tmk"
+  echo "    已清理，当前该行："
+  grep -n 'DEFAULT_PACKAGES.router' -A3 "$tmk" | sed 's/^/      /'
+else
+  echo "    上游已经没有这两项了，跳过"
+fi
+if grep -q 'iptables-mod-tproxy' "$tmk" || grep -q 'iptables-mod-extra' "$tmk"; then
+  echo "错误：DEFAULT_PACKAGES 里的 iptables-mod-* 没摘干净"
+  exit 1
+fi
+echo "    OK"
+
 echo "==> 默认主题用 bootstrap（8MB flash 不放 Argon）"
 luci_cfg="feeds/luci/modules/luci-base/root/etc/config/luci"
 if [ ! -f "$luci_cfg" ]; then
