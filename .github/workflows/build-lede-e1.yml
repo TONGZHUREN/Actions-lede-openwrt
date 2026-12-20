@@ -243,9 +243,11 @@ jobs:
         run: |
           set -uo pipefail
           {
-            echo "### 体积分析：最大的 25 个 ipk"
+            echo "### 体积分析：最大的 25 个包"
             echo '```'
-            ls -S -l bin/packages/*/*/*.ipk 2>/dev/null | head -25 || echo "(还没编出 ipk)"
+            # 这套树用的是 apk（不是 ipk），两种都列，编到哪一步都能看到东西
+            ls -S -l bin/packages/*/*/*.apk bin/packages/*/*/*.ipk 2>/dev/null | head -25 \
+              || echo "(还没编出包)"
             echo '```'
             echo "### 体积分析：rootfs 里最占地的目录"
             echo '```'
@@ -256,7 +258,7 @@ jobs:
               echo "(没有 rootfs 目录)"
             fi
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Verify and collect images
         run: |

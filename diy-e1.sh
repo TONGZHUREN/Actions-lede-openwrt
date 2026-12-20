@@ -24,6 +24,27 @@ else
   exit 1
 fi
 
+echo "==> 删掉带强制 select 的包（ssr-plus 会把 iptables-mod-* 硬拉回来）"
+# kconfig 的坑：某个符号的依赖（depends on PACKAGE_luci-app-ssr-plus）不满足时，符号变"不可见"，
+# 而**不可见符号会强制取 default y**，它身上的 select PACKAGE_iptables-mod-tproxy / -extra 照样生效。
+# 于是 iptables 本体被我们关了，这两个包却留在编译列表里，装包阶段 apk 直接报
+#   ERROR: unable to select packages: iptables (no such package)
+# 在 .config 里写 "# CONFIG_PACKAGE_xxx is not set" 压不住（试过了，两轮都炸在这），
+# 只能把带 select 的包从源码树里拿掉。
+n=0
+for d in $(find feeds package -maxdepth 5 -name 'luci-app-ssr-plus' 2>/dev/null); do
+  echo "    删除 $d"
+  rm -rf "$d"
+  n=$((n + 1))
+done
+[ "$n" -gt 0 ] && echo "    共处理 $n 处（含 package/feeds 里的软链）" || echo "    没找到，可能上游改名了，继续"
+
+# 双保险：源码树里只要还有别的地方 select 这两个包，就把那行删掉
+for f in $(grep -rl 'select PACKAGE_iptables-mod-tproxy' feeds package 2>/dev/null || true); do
+  echo "    $f 仍在 select iptables-mod-tproxy，删掉该行及其 -extra 行"
+  sed -i '/select PACKAGE_iptables-mod-tproxy/d; /select PACKAGE_iptables-mod-extra/d' "$f"
+done
+
 echo "==> 默认主题用 bootstrap（8MB flash 不放 Argon）"
 luci_cfg="feeds/luci/modules/luci-base/root/etc/config/luci"
 if [ ! -f "$luci_cfg" ]; then
