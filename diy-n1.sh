@@ -25,22 +25,58 @@ if [ ! -f "$mk" ]; then
   exit 1
 fi
 # 上游定义：
+#   DEVICE_VENDOR / DEVICE_MODEL / SOC := meson-gxl-s905d
+#   UBOOT_DEVICE_NAME := phicomm-n1
 #   DEVICE_PACKAGES := kmod-phy-realtek kmod-brcmfmac \
 #       brcmfmac-firmware-43455-sdio-phicomm-n1 wpad-openssl
-# 整块重写成只保留有线 PHY，避免 defconfig 又把无线包带回来
-sed -i '/^define Device\/phicomm_n1$/,/^endef$/c\
-define Device/phicomm_n1\n\
-\tDEVICE_VENDOR := Phicomm\n\
-\tUBOOT_DEVICE_NAME := phicomm-n1\n\
-\tDEVICE_PACKAGES := kmod-phy-realtek\n\
-\tTARGET_DEVICES += phicomm_n1\n\
-endef' "$mk"
-if grep -A6 '^define Device/phicomm_n1$' "$mk" | grep -qE 'brcmfmac|wpad'; then
+#
+# 整块重写成只保留有线 PHY。注意必须保留 SOC 和 DEVICE_MODEL：
+#   mesongx.mk 的默认规则是 DEVICE_DTS = $$(SOC)-$(subst _,-,$(1))，
+#   少了 SOC 就会去编 "-phicomm-n1.dts"（不存在），报
+#   cc1: fatal error: .../arch/arm64/boot/dts/amlogic/-phicomm-n1.dts，
+#   整个 target/linux 阶段失败。这里干脆把 DEVICE_DTS 写死，不再依赖 SOC。
+blk=$(mktemp)
+cat >"$blk" <<'BLKEOF'
+define Device/phicomm_n1
+	DEVICE_VENDOR := Phicomm
+	DEVICE_MODEL := N1
+	SOC := meson-gxl-s905d
+	DEVICE_DTS := meson-gxl-s905d-phicomm-n1
+	UBOOT_DEVICE_NAME := phicomm-n1
+	DEVICE_PACKAGES := kmod-phy-realtek
+endef
+BLKEOF
+
+# 1) 删掉原块（define Device/phicomm_n1 … endef）
+# 2) 在紧跟其后的 TARGET_DEVICES += phicomm_n1 之前插回新块（用 awk，保证 tab 是真的 tab）
+awk -v blk="$blk" '
+  /^define Device\/phicomm_n1$/ { skip=1; next }
+  skip && /^endef$/            { skip=0; next }
+  skip                         { next }
+  /^TARGET_DEVICES \+= phicomm_n1$/ {
+    while ((getline line < blk) > 0) print line
+    close(blk)
+  }
+  { print }
+' "$mk" >"$mk.new" && mv "$mk.new" "$mk"
+rm -f "$blk"
+
+if grep -A8 '^define Device/phicomm_n1$' "$mk" | grep -qE 'brcmfmac|wpad'; then
   echo "错误：设备定义里还有无线包，替换失败"
-  grep -A6 '^define Device/phicomm_n1$' "$mk" || true
+  grep -A8 '^define Device/phicomm_n1$' "$mk" || true
   exit 1
 fi
-echo "    OK：phicomm_n1 的 DEVICE_PACKAGES 只剩 kmod-phy-realtek"
+if ! grep -A8 '^define Device/phicomm_n1$' "$mk" | grep -q 'DEVICE_DTS := meson-gxl-s905d-phicomm-n1'; then
+  echo "错误：DEVICE_DTS 没写进去，N1 会再次编到不存在的 -phicomm-n1.dts"
+  grep -A8 '^define Device/phicomm_n1$' "$mk" || true
+  exit 1
+fi
+if [ "$(grep -c '^TARGET_DEVICES += phicomm_n1$' "$mk")" != "1" ]; then
+  echo "错误：TARGET_DEVICES += phicomm_n1 出现了不止一次（设备会被重复构建）"
+  grep -n 'TARGET_DEVICES += phicomm_n1' "$mk" || true
+  exit 1
+fi
+echo "    OK：phicomm_n1 只剩 kmod-phy-realtek，DEVICE_DTS 写死为 meson-gxl-s905d-phicomm-n1"
 echo "    （configs/n1.config 里另有 is not set 兜底）"
 
 echo "==> 默认主题设为 Argon"
