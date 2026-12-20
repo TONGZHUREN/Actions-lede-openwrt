@@ -154,6 +154,34 @@ jobs:
           done < /tmp/disable.txt
           make defconfig
           echo "已按 $DISABLE_FILE 关掉上游默认插件"
+
+          # 诊断：kconfig 的 select 能把我们关掉的包又选回来。
+          # 真实踩过的坑：luci-app-ssr-plus 本身关了，但它的子选项
+          # luci-app-ssr-plus_Iptables_Transparent_Proxy 仍 default y，会 select
+          # iptables-mod-tproxy + iptables-mod-extra；包被编进来、依赖 iptables 却是关的，
+          # 安装期 apk 报 "iptables (no such package)"，白跑一整次构建。
+          # 这里只报告、不硬关：大部分被选回来的是 kconfig 自己补的依赖（比如 kmod-nf-conntrack），
+          # 硬关会把别的依赖链打断，反而炸得更晚。
+          offenders() {
+            comm -12 <(sed 's/^/CONFIG_PACKAGE_/' /tmp/disable.txt | sort -u) \
+                     <(grep -E '^CONFIG_PACKAGE_[^=]+=y$' .config | sed 's/=y$//' | sort -u) || true
+          }
+          back=$(offenders)
+          if [ -n "$back" ]; then
+            echo "提示：以下包又被 kconfig 选回来了（多半是别处的 select/依赖回填）："
+            echo "$back" | sed 's/^CONFIG_PACKAGE_/  - /'
+            {
+              echo "### 被 kconfig 选回来的包（仅供参考，未强制关闭）"
+              echo '```'
+              echo "$back" | sed 's/^CONFIG_PACKAGE_//'
+              echo '```'
+              echo "如果其中某个包的依赖被我们关掉了（典型：iptables-mod-* 依赖 iptables），"
+              echo "安装期会报 \`no such package\`。处理办法是把它的 select 源头也加进 $DISABLE_FILE。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "  ✓ 关闭清单已收敛，没有被 select 拉回来的包"
+          fi
+
           for must in luci-base luci-i18n-base-zh-cn; do
             if grep -qxF "CONFIG_PACKAGE_${must}=y" .config; then
               echo "  ✓ ${must} 已启用"
