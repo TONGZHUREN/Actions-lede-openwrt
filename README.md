@@ -472,6 +472,7 @@ sh make-latest.sh /mnt/fw lede-hiwifi-hc5962- https://nas.local/fw
 | 插件显示「✗ 未生效」 | feed 里没这个包或名字写错；第三方包确认已写进 `feeds.conf.extra` |
 | 换主题后 LuCI 白屏 | SSH 执行 `uci set luci.main.mediaurlbase='/luci-static/argon'; uci commit luci; /etc/init.d/uhttpd restart`，再清浏览器缓存 |
 | `Prepare feeds` 没看到「已合并 feeds.conf.extra」 | 文件名或位置不对，必须在仓库根目录 |
+| **B70 刷完插网线 / 连 WiFi 都拿不到 IP，192.168.2.1 也进不去** | 镜像里是 `odhcpd-ipv6only`，只做 IPv6；而 `dhcp.odhcpd.maindhcp=1` 会让 dnsmasq 认为「DHCP 全归 odhcpd」从而**完全不下发 DHCPv4**（`dnsmasq.init` 里 `DNSMASQ_DHCP_VER=0`），LAN 上一个 DHCP 服务器都没有。已在 `diy.sh` 改成 `maindhcp=0`。**已经在用旧固件的救急办法**：电脑手动设静态 IP `192.168.2.10 / 255.255.255.0 / 网关 192.168.2.1`，进 LuCI 或 SSH 执行 `uci set dhcp.odhcpd.maindhcp=0; uci commit dhcp; /etc/init.d/dnsmasq restart`，再把电脑改回自动获取即可 |
 | 定时任务没跑 | GitHub 的 cron 只认 UTC 且有排队延迟，**整点高峰会延迟甚至丢弃**；仓库连续 60 天无提交会自动暂停 schedule，推一次提交即恢复；fork 仓库的 schedule 默认也可能被禁（本仓库已确认是 active）。已做两重保险：cron 移到 6:07–6:57，加周日 08:30–12:00 的自愈补跑 |
 
 ### 注意

@@ -112,8 +112,12 @@ uci -q set dhcp.lan.leasetime='12h'
 uci -q delete dhcp.lan.dhcp_option 2>/dev/null || true
 uci -q set dhcp.lan.dhcpv6='server'
 uci -q set dhcp.lan.ra='server'
-uci -q set dhcp.lan.ndp='relay'
-uci -q set dhcp.odhcpd.maindhcp='1'
+uci -q set dhcp.lan.ndp='disabled'
+# 关键：maindhcp 必须为 0。
+# 镜像里装的是 odhcpd-ipv6only（只做 IPv6），而 dnsmasq 的启动逻辑是：
+#   odhcpd 已启用 且 dhcp.odhcpd.maindhcp > 0  ->  DNSMASQ_DHCP_VER=0（dnsmasq 完全不下发 DHCP）
+# 于是 LAN 上一个 DHCPv4 服务器都没有，插网线 / 连 WiFi 都拿不到 IP。
+uci -q set dhcp.odhcpd.maindhcp='0'
 uci -q set dhcp.odhcpd.ra='server'
 uci -q set dhcp.odhcpd.dhcpv6='server'
 
@@ -131,7 +135,8 @@ uci -q commit dhcp
 uci -q commit firewall
 
 # --- 5. 打开无线（从旁路由版升级上来时，射频可能还是 disabled 状态）---
-for r in radio0 radio1 radio2; do
+# 只动配置里真实存在的 radioX，别凭空造出 radio2 这种空 section（会让 wifi 配置出错）
+for r in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\(radio[0-9][0-9]*\)=.*/\1/p'); do
   uci -q set wireless.$r.disabled='0'
 done
 for i in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\(default_[A-Za-z0-9_]*\)=.*/\1/p'); do
