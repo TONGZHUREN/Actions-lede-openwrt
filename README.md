@@ -5,17 +5,17 @@
 <!-- STATUS:START -->
 ### 编译进度看板
 
-> 自动刷新，每 10 分钟一次（最近更新 **2026-12-20 10:02** 北京时间）。🟢 成功　🔴 失败／取消　🟡 编译中／排队　⚪ 还没开始
+> 自动刷新，每 10 分钟一次（最近更新 **2026-12-20 07:14** 北京时间）。🟢 成功　🔴 失败／取消　🟡 编译中／排队　⚪ 还没开始
 > 百分比 = 本次运行里**已完成的构建步骤 ÷ 总步骤**，编译过程中会实时往上走；点机型名直达那次运行的日志。
 
 | 设备 | 状态 | 进度 | 最近一次 | 耗时 |
 |---|---|---|---|---|
-| [极路由 B70](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/50553975607) | 🟢 成功 | `██████████` 100% | 12-20 07:30 | 58 分钟 |
-| [斐讯 N1](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/50554593638) | 🟡 编译中 | `██████░░░░` 67% | 12-20 07:36 | 已跑 145 分钟 |
-| [歌华链 GHL-R-001](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/50555987629) | 🟢 成功 | `██████████` 100% | 12-20 07:51 | 64 分钟 |
-| [斐讯 K2P](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/50557407909) | 🟢 成功 | `██████████` 100% | 12-20 08:06 | 66 分钟 |
-| [Cudy TR3000](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/50558801526) | 🟢 成功 | `██████████` 100% | 12-20 08:21 | 80 分钟 |
-| [斐讯 E1](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/50568029628) | 🟡 编译中 | `█░░░░░░░░░` 12% | 12-20 10:01 | 已跑 0 分钟 |
+| 极路由 B70 | ⚪ 还没跑过 | `░░░░░░░░░░` 0% | — | — |
+| 斐讯 N1 | ⚪ 还没跑过 | `░░░░░░░░░░` 0% | — | — |
+| 歌华链 GHL-R-001 | ⚪ 还没跑过 | `░░░░░░░░░░` 0% | — | — |
+| 斐讯 K2P | ⚪ 还没跑过 | `░░░░░░░░░░` 0% | — | — |
+| Cudy TR3000 | ⚪ 还没跑过 | `░░░░░░░░░░` 0% | — | — |
+| 斐讯 E1 | ⚪ 还没跑过 | `░░░░░░░░░░` 0% | — | — |
 
 <!-- STATUS:END -->
 
@@ -371,11 +371,12 @@ ssh root@192.168.2.1 "opkg install --force-reinstall /tmp/bin/targets/*/*/packag
 | 项目 | 说明 |
 |---|---|
 | 程序 | `/usr/bin/fw-autoupdate` |
-| 配置 | `/etc/config/fwupdate`（`enabled` / `repo` / `match` / `keep_config` / `action`） |
+| 配置 | `/etc/config/fwupdate`（`enabled` / `repo` / `match` / `keep_config` / `action` / `mirror` / `dl_mirror` / `manifest`） |
 | 版本标记 | `/etc/fw-version`（sysupgrade 默认保留 `/etc`，升级后不会丢） |
+| 源记忆 | `/etc/fw-source`（上次成功的镜像源，下次优先用它） |
 | 日志 | `/etc/fw-autoupdate.log` |
 | 定时 | 每台错开的 cron 行，已在 `/etc/crontabs/root` 里 |
-| 源 | 本仓库 GitHub Releases，按 tag 前缀认机型 |
+| 源 | 本仓库 GitHub Releases，按 tag 前缀认机型；可加自建备用网址 |
 
 **B70 已经开好了**，不用再动；想手动干预：
 
@@ -417,7 +418,48 @@ uci set fwupdate.main.keep_config='0'; uci commit fwupdate
 - 匿名 API 限流 60 次/小时（按出口 IP），六台一天各一次完全够；**别把 cron 改成每小时**。
 - 想彻底停掉：`uci set fwupdate.main.enabled='0'`（cron 行留着也无害，脚本进来就退出）。
 
-**前提**：仓库里必须真的有 Release（tag 存在但 Release 被删的话，脚本会报「没找到产物」然后退出，不会瞎刷）。
+#### 拉不到 GitHub 时走备用网址
+
+GitHub 在国内偶发连不上，脚本支持三级回退，全在 `/etc/config/fwupdate` 里配，**留空就是原来的行为**：
+
+| 配置项 | 作用 | 示例 |
+|---|---|---|
+| `mirror` | 备用 API 源，**空格分隔可按顺序试多个**；写成 `api.github.com` 的反代即可，脚本自己拼 `/repos/<repo>/releases` | `'https://gh-proxy.com/https://api.github.com'` |
+| `dl_mirror` | 备用下载目录：把固件文件**按原文件名**放进去，GitHub 直链失败时改下 `<dl_mirror>/<文件名>` | `'https://nas.local/fw'` |
+| `manifest` | 最后一道保险，完全不依赖 GitHub API：一个 `key=value` 文本，写死 tag / url / sha256 | `'https://nas.local/fw/latest.txt'` |
+
+```sh
+# 代理类镜像（gh-proxy / ghfast 这类反代）
+uci set fwupdate.main.mirror='https://gh-proxy.com/https://api.github.com'
+
+# 自建文件服务器（群晖/N1 上都行），把 sysupgrade.bin 按原名丢进去
+uci set fwupdate.main.dl_mirror='https://nas.local/fw'
+
+# 最稳的自建清单，GitHub 全挂也能刷
+uci set fwupdate.main.manifest='https://nas.local/fw/latest.txt'
+uci commit fwupdate
+
+fw-autoupdate check   # 先看一眼走的哪个源
+```
+
+`latest.txt` 不用手写，镜像机上跑仓库里的 `integration/fwupdate/make-latest.sh` 就行：
+
+```sh
+sh make-latest.sh /mnt/fw lede-hiwifi-hc5962- https://nas.local/fw
+# 生成：tag=lede-hiwifi-hc5962-20261220
+#       url=https://nas.local/fw/lede-hiwifi-hc5962-20261220-squashfs-sysupgrade.bin
+#       sha256=...
+```
+
+细则：
+
+- 顺序是 **上次成功的源 → GitHub 官方 → `mirror` 里列的各源 → `manifest`**；谁成功就把谁记进 `/etc/fw-source`，下次先试它（省一次超时）。
+- 列表是从镜像拿到的，说明官方多半也不通，下载时**先试镜像反代和 `dl_mirror`，官方直链排最后**。
+- 清单里写了 `sha256=` 就会核对，和 `sysupgrade -T` 是两道独立的关；不符直接放弃，不动 `/etc/fw-version`。
+- 小于 1MB 的响应一律当错误页丢掉（有的镜像 404 会返回 200 的 HTML）。
+- 所有源都失败才退出 1，日志里每一步都写了试的哪个地址，`cat /etc/fw-autoupdate.log` 能直接看出是网络问题还是配置问题。
+
+**前提**：仓库里必须真的有 Release（tag 存在但 Release 被删的话，脚本会报「没找到产物」然后退出，不会瞎刷）；用 `manifest` 时这条不适用。
 
 ### 排错
 

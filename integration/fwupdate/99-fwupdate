@@ -13,6 +13,13 @@ config fwupdate 'main'
 	option match '__MATCH__'
 	option keep_config '1'
 	option action 'update'
+	# 备用源（默认留空 = 只走 GitHub）：可用 uci set 填
+	#   mirror    备用 API 源，空格分隔，例：'https://api.github.com https://gh-proxy.com/https://api.github.com'
+	#   dl_mirror 备用下载目录，例：'https://nas.local/fw'（把固件文件按原名放进去）
+	#   manifest  自建清单网址，例：'https://nas.local/fw/latest.txt'
+	option mirror ''
+	option dl_mirror ''
+	option manifest ''
 EOF
   echo "fwupdate: 已生成 $CONF（enabled=__ENABLED__）"
 else
@@ -20,6 +27,9 @@ else
   uci -q get fwupdate.main.match   >/dev/null || uci -q set fwupdate.main.match='__MATCH__'
   uci -q get fwupdate.main.repo    >/dev/null || uci -q set fwupdate.main.repo='TONGZHUREN/Actions-lede-openwrt'
   uci -q get fwupdate.main.enabled >/dev/null || uci -q set fwupdate.main.enabled='__ENABLED__'
+  uci -q get fwupdate.main.mirror     >/dev/null || uci -q set fwupdate.main.mirror=''
+  uci -q get fwupdate.main.dl_mirror  >/dev/null || uci -q set fwupdate.main.dl_mirror=''
+  uci -q get fwupdate.main.manifest   >/dev/null || uci -q set fwupdate.main.manifest=''
   uci -q commit fwupdate 2>/dev/null || true
 fi
 

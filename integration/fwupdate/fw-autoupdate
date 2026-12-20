@@ -1,6 +1,6 @@
 #!/bin/sh
 # ============================================================================
-# fw-autoupdate —— 从 GitHub Releases 拉本机最新固件并在线升级
+# fw-autoupdate —— 从 GitHub Releases（或自建备用网址）拉本机最新固件并在线升级
 #
 # 用法：
 #   fw-autoupdate check    只检查，打印有没有新版（不下载、不刷）
@@ -8,12 +8,24 @@
 #   fw-autoupdate force    无视版本标记，强制刷最新一版
 #
 # 配置：/etc/config/fwupdate（由 uci-defaults 99-fwupdate 生成，默认 enabled=0）
+#   option repo      'TONGZHUREN/Actions-lede-openwrt'
+#   option match     'lede-hiwifi-hc5962-'
+#   option mirror    ''     备用 API 源，空格分隔，按顺序逐个试
+#                           （写成 https://api.github.com 的镜像/反代前缀即可，
+#                             脚本会自己拼 /repos/<repo>/releases）
+#   option dl_mirror ''     备用下载直链前缀：把固件文件放到这个目录下，
+#                           下载 GitHub 直链失败时改试 <dl_mirror>/<文件名>
+#   option manifest  ''     最后一道保险：自建的 key=value 文本清单，
+#                           里面直接写 tag / url / sha256，不依赖 GitHub API
+#
 # 日志：/etc/fw-autoupdate.log
 # 版本标记：/etc/fw-version（sysupgrade 默认保留 /etc，所以不会被清掉）
+# 源记忆：/etc/fw-source（上次成功的镜像源，下次优先用它，省一次超时）
 # ============================================================================
 
 CFG=/etc/config/fwupdate
 MARK=/etc/fw-version
+SRC_CACHE=/etc/fw-source
 LOG=/etc/fw-autoupdate.log
 WORK=/tmp/fwau
 MODE=${1:-update}
@@ -29,6 +41,10 @@ repo=$(uci -q get fwupdate.main.repo)
 match=$(uci -q get fwupdate.main.match)
 keep=$(uci -q get fwupdate.main.keep_config); keep=${keep:-1}
 action=$(uci -q get fwupdate.main.action); action=${action:-update}
+mirror=$(uci -q get fwupdate.main.mirror)
+dl_mirror=$(uci -q get fwupdate.main.dl_mirror)
+manifest=$(uci -q get fwupdate.main.manifest)
+sticky=$(cat "$SRC_CACHE" 2>/dev/null)
 
 [ -n "$repo" ] && [ -n "$match" ] || { say "repo/match 未配置，跳过"; exit 0; }
 # 定时任务只有 enabled=1 才真正刷；手动跑 check 不需要 enabled
@@ -45,37 +61,115 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   say "已有实例在跑，退出"; exit 0
 fi
 trap 'rm -rf "$LOCK" 2>/dev/null' EXIT INT TERM
-cleanup_tmp() { rm -rf "$WORK" "$WORK.json" "$WORK.bin" 2>/dev/null; }
+cleanup_tmp() { rm -rf "$WORK" "$WORK.json" "$WORK.txt" "$WORK.bin" "$WORK.part" 2>/dev/null; }
 
-fetch() { # fetch <url> <outfile>  —— 直连，失败自动重试 3 次
-  local i=1
-  while [ "$i" -le 3 ]; do
+# fetch <url> <outfile> [尝试次数] [单次超时秒]
+fetch() {
+  local i=1 tries=${3:-3} mt=${4:-180}
+  while [ "$i" -le "$tries" ]; do
     if command -v curl >/dev/null 2>&1; then
-      curl -fsSL --connect-timeout 20 --max-time 180 -o "$2" "$1" && return 0
+      curl -fsSL --connect-timeout 20 --max-time "$mt" -o "$2" "$1" && return 0
     else
-      uclient-fetch -q -T 180 -O "$2" "$1" && return 0
+      uclient-fetch -q -T "$mt" -O "$2" "$1" && return 0
     fi
-    say "    第 $i 次拉取失败（国内直连偶发超时），$((i * 10)) 秒后重试"
-    sleep $((i * 10))
+    if [ "$i" -lt "$tries" ]; then
+      say "    第 $i 次拉取失败：$1"
+      sleep $((i * 10))
+    fi
     i=$((i + 1))
   done
   return 1
 }
 
+# 生成 API 源列表：内存里记着上次成功的，排到最前面
+api_sources() {
+  [ -n "$sticky" ] && echo "$sticky"
+  echo "$API"
+  for m in $mirror; do echo "${m%/}"; done
+}
+
+# 从镜像地址里还原出「反代前缀」：
+#   https://gh-proxy.com/https://api.github.com -> https://gh-proxy.com
+#   https://api.github.com                      -> https://api.github.com
+proxy_root() {
+  r=$(echo "$1" | sed -n 's|^\([a-zA-Z][a-zA-Z0-9+.-]*://[^/]*\)/.*|\1|p')
+  [ -n "$r" ] || r="${1%/}"
+  echo "$r"
+}
+
+# 下载源列表：<原直链> [prefer_mirror 0|1]
+#   prefer_mirror=1（列表是从镜像拿到的）时，先试镜像反代和自建目录，官方直链排最后
+dl_sources() {
+  u=$1; pm=${2:-0}; bn=$(basename "$u")
+  if [ "$pm" = "1" ]; then
+    for m in $mirror; do echo "$(proxy_root "$m")/$u"; done
+    [ -n "$dl_mirror" ] && echo "${dl_mirror%/}/$bn"
+    echo "$u"
+  else
+    echo "$u"
+    for m in $mirror; do echo "$(proxy_root "$m")/$u"; done
+    [ -n "$dl_mirror" ] && echo "${dl_mirror%/}/$bn"
+  fi
+  return 0
+}
+
 say "==> 检查最新固件（$repo / $match，直连不走代理）"
-fetch "$API/repos/$repo/releases?per_page=30" "$WORK.json" \
-  || { say "取 release 列表失败（网络/限流），本周放弃，等下周的定时任务再试"; exit 1; }
 
-tag=$(grep -o '"tag_name": *"[^"]*"' "$WORK.json" | sed 's/.*"\([^"]*\)"$/\1/' | grep -- "$match" | head -n1)
-url=$(grep -o '"browser_download_url": *"[^"]*"' "$WORK.json" | sed 's/.*"\(http[^"]*\)"$/\1/' \
-      | grep -- "$match" | grep -E 'sysupgrade\.(bin|img\.gz|itb)$' | head -n1)
+tag=""; url=""; want_sha=""; hit=""
+for base in $(api_sources); do
+  say "    尝试源：$base"
+  rm -f "$WORK.json"
+  if fetch "$base/repos/$repo/releases?per_page=30" "$WORK.json" 1 120; then
+    if grep -q '"tag_name"' "$WORK.json" 2>/dev/null; then
+      tag=$(grep -o '"tag_name": *"[^"]*"' "$WORK.json" | sed 's/.*"\([^"]*\)"$/\1/' | grep -- "$match" | head -n1)
+      url=$(grep -o '"browser_download_url": *"[^"]*"' "$WORK.json" | sed 's/.*"\(http[^"]*\)"$/\1/' \
+            | grep -- "$match" | grep -E 'sysupgrade\.(bin|img\.gz|itb)$' | head -n1)
+      if [ -n "$tag" ] && [ -n "$url" ]; then
+        hit="$base"
+        break
+      fi
+      say "    这个源返回的列表里没有 $match 的 sysupgrade 产物，换下一个"
+    else
+      say "    返回内容不是 GitHub API 格式，换下一个"
+    fi
+  else
+    say "    连不上，换下一个"
+  fi
+done
 
-if [ -z "$tag" ] || [ -z "$url" ]; then
-  say "release 列表里没找到 $match 的 sysupgrade 产物"; exit 1
+# 所有 API 源都不行 → 试自建清单（key=value 文本，完全不依赖 GitHub）
+if [ -z "$hit" ] && [ -n "$manifest" ]; then
+  say "    API 源全失败，尝试自建清单：$manifest"
+  rm -f "$WORK.txt"
+  if fetch "$manifest" "$WORK.txt" 2 60; then
+    tag=$(sed -n 's/^[[:space:]]*tag[[:space:]]*=[[:space:]]*//p' "$WORK.txt" | tr -d '\r' | head -n1)
+    url=$(sed -n 's/^[[:space:]]*url[[:space:]]*=[[:space:]]*//p' "$WORK.txt" | tr -d '\r' | head -n1)
+    want_sha=$(sed -n 's/^[[:space:]]*sha256[[:space:]]*=[[:space:]]*//p' "$WORK.txt" | tr -d '\r' | head -n1)
+    if [ -n "$tag" ] && [ -n "$url" ]; then
+      hit="manifest"
+      say "    清单可用：$tag"
+    else
+      say "    清单里缺 tag= 或 url= 行，放弃"
+    fi
+  else
+    say "    清单也拉不到"
+  fi
+fi
+
+if [ -z "$hit" ]; then
+  say "所有源都失败（网络/限流/镜像未就绪），本次放弃，等下一次定时任务再试"
+  exit 1
+fi
+
+# 记住这个能用的源，下周先试它（默认源不记，免得写无意义的值）
+if [ "$hit" != "$API" ] && [ "$hit" != "manifest" ]; then
+  echo "$hit" >"$SRC_CACHE" 2>/dev/null
+elif [ -f "$SRC_CACHE" ] && [ "$hit" = "$API" ]; then
+  rm -f "$SRC_CACHE" 2>/dev/null
 fi
 
 cur=$(cat "$MARK" 2>/dev/null)
-say "本机版本：${cur:-未知}　远端最新：$tag"
+say "本机版本：${cur:-未知}　远端最新：$tag（源：$hit）"
 # 第一次跑（没有版本标记）：只把当前最新版记成基线，不刷 —— 免得一开启就把同版本再刷一遍
 if [ -z "$cur" ] && [ "$MODE" != "force" ]; then
   echo "$tag" >"$MARK"
@@ -92,15 +186,44 @@ if [ "$action" = "check" ]; then
   say "配置里 action=check，只提示不升级"; exit 0
 fi
 
-say "开始下载：$url"
-fetch "$url" "$WORK.bin" || { say "下载失败"; exit 1; }
+say "开始下载固件"
+# 列表是从镜像拿的，说明官方八成也不通，那就先试镜像
+pm=0
+case "$hit" in "$API"|manifest) pm=0 ;; *) pm=1 ;; esac
+ok=""
+tried=" "
+for u in $(dl_sources "$url" "$pm"); do
+  case "$tried" in *" $u "*) continue ;; esac
+  tried="$tried$u "
+  say "    尝试下载源：$u"
+  rm -f "$WORK.bin"
+  if fetch "$u" "$WORK.bin" 2 300; then
+    s=$(wc -c <"$WORK.bin" 2>/dev/null || echo 0)
+    if [ "${s:-0}" -gt 1048576 ]; then ok="$u"; break; fi
+    say "    文件太小（${s:-0} 字节），像是错误页，换下一个"
+  fi
+done
+if [ -z "$ok" ]; then
+  say "所有下载源都失败"; cleanup_tmp; exit 1
+fi
+say "下载成功：$ok"
+url="$ok"
 size=$(wc -c <"$WORK.bin" 2>/dev/null || echo 0)
-[ "$size" -gt 1024 ] || { say "文件太小（$size 字节），放弃"; exit 1; }
 free=$(df -k /tmp 2>/dev/null | awk 'NR==2{print $4}')
 need=$((size / 1024))
 if [ -n "$free" ] && [ "$free" -lt $((need * 2)) ]; then
   say "内存盘空间不足（镜像约 ${need}KB，需要约 $((need * 2))KB，剩 ${free}KB），放弃"; cleanup_tmp; exit 1
 fi
+
+# 清单里给了 sha256 就核对（比 sysupgrade -T 更严格，防镜像被换/传坏）
+if [ -n "$want_sha" ]; then
+  have=$(sha256sum "$WORK.bin" | awk '{print $1}')
+  if [ "$have" != "$want_sha" ]; then
+    say "sha256 不符（期望 $want_sha，实际 $have），放弃升级"; cleanup_tmp; exit 1
+  fi
+  say "sha256 校验通过"
+fi
+
 say "已下载 $size 字节，做板型校验"
 if ! sysupgrade -T "$WORK.bin" >>"$LOG" 2>&1; then
   say "镜像校验不通过（板型不符或文件损坏），放弃升级"; cleanup_tmp; exit 1
