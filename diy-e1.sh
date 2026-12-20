@@ -70,6 +70,23 @@ if grep -q 'iptables-mod-tproxy' "$tmk" || grep -q 'iptables-mod-extra' "$tmk"; 
 fi
 echo "    OK"
 
+echo "==> 包管理器从 apk-openssl 换成 apk-mbedtls（省掉 ~2MB 的 libopenssl3）"
+# 8MB flash 最关键的一刀：include/target.mk 里 DEFAULT_PACKAGES 写死 apk-openssl，
+# 它依赖 libopenssl（压缩后 2,037,059 字节，全镜像最大单项）。同一份 Makefile 里有
+# apk-mbedtls 变体（DEPENDS +libmbedtls，libmbedtls21 本来就在），换过去直接省 2MB。
+if grep -q 'apk-openssl' "$tmk"; then
+  sed -i 's/apk-openssl/apk-mbedtls/g' "$tmk"
+  echo "    已替换，当前该行："
+  grep -n 'DEFAULT_PACKAGES+=' "$tmk" | head -n3 | sed 's/^/      /'
+else
+  echo "    上游已不是 apk-openssl，跳过"
+fi
+if grep -q 'apk-openssl' "$tmk"; then
+  echo "错误：target.mk 里的 apk-openssl 没换成 apk-mbedtls"
+  exit 1
+fi
+echo "    OK"
+
 echo "==> 默认主题用 bootstrap（8MB flash 不放 Argon）"
 luci_cfg="feeds/luci/modules/luci-base/root/etc/config/luci"
 if [ ! -f "$luci_cfg" ]; then

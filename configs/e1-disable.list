@@ -49,50 +49,32 @@ luci-theme-design
 luci-app-design-config
 
 # ===== 防火墙 / NAT / 包过滤整套（纯二层 AP 用不上，这一块最占地方）=====
+# 注意：iptables 家族（iptables + libxtables/libip4tc/kmod-ipt-core 等）**不能关**。
+# 上游 iptables-mod-tproxy / iptables-mod-extra 在 kconfig 里不可见时会强制取 default y，
+# 这两个包又硬依赖 iptables，关掉 iptables 本体就会在装包阶段报
+#   ERROR: unable to select packages: iptables (no such package)
+# 所以保留这一小撮（约 100KB），换掉的体积大头是 libopenssl（见 e1-packages.list 的 apk-mbedtls）。
 firewall4
 luci-app-firewall
 luci-i18n-firewall-zh-cn
 nftables-json
 libnftnl
-iptables
-iptables-mod-tproxy
-iptables-mod-extra
-iptables-zz-legacy
 ip6tables
-libip4tc
-libip6tc
-libxtables
-libiptext
-libiptext6
 ipset
 libipset
-kmod-iptables
-kmod-ipt-core
-kmod-ipt-conntrack
-kmod-ipt-extra
 kmod-ipt-ipset
-kmod-ipt-nat
 kmod-ipt-nat6
-kmod-ipt-raw
-kmod-ipt-tproxy
 kmod-ip6tables
-kmod-nf-conntrack
-kmod-nf-conntrack-netlink
 kmod-nf-conntrack6
 kmod-nf-flow
-kmod-nf-ipt
 kmod-nf-ipt6
 kmod-nf-log
 kmod-nf-log6
-kmod-nf-nat
 kmod-nf-nat6
 kmod-nf-nathelper
 kmod-nf-nathelper-extra
 kmod-nf-reject
 kmod-nf-reject6
-kmod-nf-socket
-kmod-nf-tproxy
-kmod-nfnetlink
 kmod-nft-core
 kmod-nft-fib
 kmod-nft-fullcone
@@ -132,7 +114,6 @@ curl
 libcurl
 libnghttp2
 libustream-openssl
-luci-lib-nixio_openssl
 ca-certificates
 ca-bundle
 

@@ -155,33 +155,35 @@ jobs:
           make defconfig
           echo "已按 $DISABLE_FILE 关掉上游默认插件"
 
-          # 诊断：kconfig 的 select 能把我们关掉的包又选回来。
-          # 真实踩过的坑：luci-app-ssr-plus 本身关了，但它的子选项
-          # luci-app-ssr-plus_Iptables_Transparent_Proxy 仍 default y，会 select
-          # iptables-mod-tproxy + iptables-mod-extra；包被编进来、依赖 iptables 却是关的，
-          # 安装期 apk 报 "iptables (no such package)"，白跑一整次构建。
-          # 这里只报告、不硬关：大部分被选回来的是 kconfig 自己补的依赖（比如 kmod-nf-conntrack），
-          # 硬关会把别的依赖链打断，反而炸得更晚。
-          offenders() {
-            comm -12 <(sed 's/^/CONFIG_PACKAGE_/' /tmp/disable.txt | sort -u) \
-                     <(grep -E '^CONFIG_PACKAGE_[^=]+=y$' .config | sed 's/=y$//' | sort -u) || true
-          }
-          back=$(offenders)
-          if [ -n "$back" ]; then
-            echo "提示：以下包又被 kconfig 选回来了（多半是别处的 select/依赖回填）："
-            echo "$back" | sed 's/^CONFIG_PACKAGE_/  - /'
-            {
-              echo "### 被 kconfig 选回来的包（仅供参考，未强制关闭）"
-              echo '```'
-              echo "$back" | sed 's/^CONFIG_PACKAGE_//'
-              echo '```'
-              echo "如果其中某个包的依赖被我们关掉了（典型：iptables-mod-* 依赖 iptables），"
-              echo "安装期会报 \`no such package\`。处理办法是把它的 select 源头也加进 $DISABLE_FILE。"
-            } >> "$GITHUB_STEP_SUMMARY"
+          # ===== 8MB flash 体积专项：TLS 后端全部换 mbedtls =====
+          # libopenssl3 压缩后 2,037,059 字节，是全镜像最大单项。上游默认包管理器是
+          # apk-openssl，LuCI 的 luci-lib-nixio 又是个 choice（默认 openssl）。两个都换成
+          # 非 openssl 变体后 libopenssl 整个消失，能省 ~2MB，这是 7872k 上限下唯一够大的一刀。
+          echo "==> 8MB 专项：apk / luci-lib-nixio 换 mbedtls，去掉 libopenssl"
+          sed -i '/^CONFIG_PACKAGE_apk-openssl=/d; /^CONFIG_PACKAGE_libopenssl=/d;' .config
+          sed -i '/^CONFIG_PACKAGE_libopenssl-conf=/d; /^CONFIG_PACKAGE_luci-lib-nixio_openssl=/d;' .config
+          {
+            echo 'CONFIG_PACKAGE_apk-mbedtls=y'
+            echo '# CONFIG_PACKAGE_apk-openssl is not set'
+            echo 'CONFIG_PACKAGE_luci-lib-nixio_notls=y'
+            echo '# CONFIG_PACKAGE_luci-lib-nixio_openssl is not set'
+            echo '# CONFIG_PACKAGE_libopenssl is not set'
+          } >> .config
+          make defconfig
+          for must in CONFIG_PACKAGE_apk-mbedtls CONFIG_PACKAGE_luci-lib-nixio_notls; do
+            if grep -qxF "${must}=y" .config; then
+              echo "  ✓ ${must}=y"
+            else
+              echo "::error::${must} 没生效（kconfig 又按默认变体选回 openssl 了）"
+              exit 1
+            fi
+          done
+          if grep -qE '^CONFIG_PACKAGE_(libopenssl|apk-openssl|luci-lib-nixio_openssl)=y' .config; then
+            echo "  ! 仍有 openssl 变体被别的包拉进来，体积会偏大："
+            grep -E '^CONFIG_PACKAGE_(libopenssl|apk-openssl|luci-lib-nixio_openssl)=y' .config | sed 's/^/    /'
           else
-            echo "  ✓ 关闭清单已收敛，没有被 select 拉回来的包"
+            echo "  ✓ 已去掉 libopenssl / apk-openssl / nixio_openssl"
           fi
-
           for must in luci-base luci-i18n-base-zh-cn; do
             if grep -qxF "CONFIG_PACKAGE_${must}=y" .config; then
               echo "  ✓ ${must} 已启用"
@@ -237,28 +239,6 @@ jobs:
       - name: Build firmware
         run: |
           make -j"$(( $(nproc) * 2 + 2 ))" || make -j1 V=s
-
-      - name: 体积分析（哪个包最占地）
-        if: always()
-        run: |
-          set -uo pipefail
-          {
-            echo "### 体积分析：最大的 25 个包"
-            echo '```'
-            # 这套树用的是 apk（不是 ipk），两种都列，编到哪一步都能看到东西
-            ls -S -l bin/packages/*/*/*.apk bin/packages/*/*/*.ipk 2>/dev/null | head -25 \
-              || echo "(还没编出包)"
-            echo '```'
-            echo "### 体积分析：rootfs 里最占地的目录"
-            echo '```'
-            root=$(ls -d build_dir/target-*/root-ramips 2>/dev/null | head -1 || true)
-            if [ -n "${root:-}" ]; then
-              du -sk "$root"/* 2>/dev/null | sort -rn | head -15
-            else
-              echo "(没有 rootfs 目录)"
-            fi
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Verify and collect images
         run: |

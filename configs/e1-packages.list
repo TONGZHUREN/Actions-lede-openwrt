@@ -13,3 +13,10 @@ libustream-mbedtls
 # 一次别超过 1 个小插件：
 #luci-app-ttyd        # 网页终端 ~100KB，排错用
 #luci-app-wol         # 网络唤醒 ~50KB
+
+# --- 8MB flash 体积专项：TLS 后端全走 mbedtls（libmbedtls21 本来就在，省掉 ~2MB 的 libopenssl3）---
+# apk-mbedtls：包管理器用 mbedtls 变体（上游 target.mk 默认 apk-openssl）
+# luci-lib-nixio_notls：LuCI 的 nixio 不再选 openssl（这是个 choice，默认选项就是 openssl，
+#   只在 disable 清单里写 is not set 压不住，必须显式选一个别的）
+CONFIG_PACKAGE_apk-mbedtls=y
+CONFIG_PACKAGE_luci-lib-nixio_notls=y
