@@ -210,6 +210,26 @@ jobs:
         run: |
           make -j"$(( $(nproc) * 2 + 2 ))" || make -j1 V=s
 
+      - name: 体积分析（哪个包最占地）
+        if: always()
+        run: |
+          set -uo pipefail
+          {
+            echo "### 体积分析：最大的 25 个 ipk"
+            echo '```'
+            ls -S -l bin/packages/*/*/*.ipk 2>/dev/null | head -25 || echo "(还没编出 ipk)"
+            echo '```'
+            echo "### 体积分析：rootfs 里最占地的目录"
+            echo '```'
+            root=$(ls -d build_dir/target-*/root-ramips 2>/dev/null | head -1 || true)
+            if [ -n "${root:-}" ]; then
+              du -sk "$root"/* 2>/dev/null | sort -rn | head -15
+            else
+              echo "(没有 rootfs 目录)"
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify and collect images
         run: |
           set -euo pipefail

@@ -1,10 +1,15 @@
 # 斐讯 E1（AP 模式）插件清单
 #
-# 这台只有 8MB flash（镜像上限 7872k = 8060928 字节），LuCI 中文 + 无线驱动占掉大头，
-# 所以默认一个插件都不装。真要加，先确认体积（一个 luci-app 动辄 200KB+，很容易超）。
+# 这台只有 8MB flash（镜像上限 7872k = 8060928 字节）。
+# 这里不是"额外插件"，而是**必需的精简替换项**：
+#   - dnsmasq：把上游默认的 dnsmasq-full 换成精简版（省 ~250KB）
+#   - libustream-mbedtls：把 openssl 的 TLS 换成 mbedtls（wpad 本来就用 mbedtls，省 ~1MB）
 # 规则：一行一个包名，带 # 的行忽略；Actions 页面 dispatch 时填的包会跟这里合并。
 
-# 默认空的。想加就取消注释，一次别超过 1~2 个小插件：
+dnsmasq
+libustream-mbedtls
+
+# 真要加插件，先确认体积（一个 luci-app 动辄 200KB+，8MB 机器很容易超）。
+# 一次别超过 1 个小插件：
 #luci-app-ttyd        # 网页终端 ~100KB，排错用
 #luci-app-wol         # 网络唤醒 ~50KB
-#luci-proto-relay     # 中继相关

@@ -1,9 +1,15 @@
 # 斐讯 E1（AP 模式）强制关掉的包
-# 上游 include/target.mk 的 DEFAULT_PACKAGES.router 会默认塞一批东西，
-# 8MB flash 一个都放不下，全部 is not set。
+#
+# 背景：上游 include/target.mk 的 DEFAULT_PACKAGES.router 会无条件把下面这一大票塞进固件：
+#   dnsmasq-full firewall4 nftables-json iptables ppp ppp-mod-pppoe odhcp6c odhcpd-ipv6only
+#   ip6tables libip6tc kmod-ipt-nat6 block-mount coremark kmod-nf-nathelper ...
+#   iptables-mod-tproxy iptables-mod-extra ipset ip-full default-settings luci ...
+# 在 16MB/32MB 的机器上没事，E1 只有 8MB（上限 7872k = 8060928 字节），
+# 按老清单只关 luci-app-* 时实测编出 12,124,164 字节，超了 4MB，check-size 直接拦掉。
+#
 # 规则：写在 configs/e1-packages.list 或页面输入里的包，就算在这个清单里也会保留。
 
-# 代理（未知 E1 体积完全放不下）
+# ===== 代理（8MB 完全放不下）=====
 luci-app-ssr-plus
 xray-core
 luci-i18n-ssr-plus-zh-cn
@@ -11,18 +17,14 @@ luci-app-openclash
 openclash
 luci-app-passwall
 
-# 文件服务 / KMS
+# ===== 文件服务 / KMS / 监控 =====
 luci-app-vsftpd
 vsftpd
 luci-app-vlmcsd
 vlmcsd
-
-# 网络工具
-luci-app-wol
-wol
-etherwake
 luci-app-filetransfer
 luci-app-nlbwmon
+nlbwmon
 luci-app-accesscontrol
 luci-app-turboacc
 luci-app-arpbind
@@ -34,9 +36,137 @@ luci-app-ttyd
 luci-app-sqm
 luci-app-statistics
 luci-app-diskman
+ddns-scripts
+ddns-scripts-services
+ddns-scripts_aliyun
+ddns-scripts_dnspod
+miniupnpd-nftables
 
-# 主题：E1 用自带的 bootstrap，argon 省下来给固件用
+# ===== 主题：E1 用自带的 bootstrap，argon 省下来给固件用 =====
 luci-theme-argon
 luci-app-argon-config
 luci-theme-design
 luci-app-design-config
+
+# ===== 防火墙 / NAT / 包过滤整套（纯二层 AP 用不上，这一块最占地方）=====
+firewall4
+luci-app-firewall
+luci-i18n-firewall-zh-cn
+nftables-json
+libnftnl
+iptables
+iptables-mod-tproxy
+iptables-mod-extra
+iptables-zz-legacy
+ip6tables
+libip4tc
+libip6tc
+libxtables
+libiptext
+libiptext6
+ipset
+libipset
+kmod-iptables
+kmod-ipt-core
+kmod-ipt-conntrack
+kmod-ipt-extra
+kmod-ipt-ipset
+kmod-ipt-nat
+kmod-ipt-nat6
+kmod-ipt-raw
+kmod-ipt-tproxy
+kmod-ip6tables
+kmod-nf-conntrack
+kmod-nf-conntrack-netlink
+kmod-nf-conntrack6
+kmod-nf-flow
+kmod-nf-ipt
+kmod-nf-ipt6
+kmod-nf-log
+kmod-nf-log6
+kmod-nf-nat
+kmod-nf-nat6
+kmod-nf-nathelper
+kmod-nf-nathelper-extra
+kmod-nf-reject
+kmod-nf-reject6
+kmod-nf-socket
+kmod-nf-tproxy
+kmod-nfnetlink
+kmod-nft-core
+kmod-nft-fib
+kmod-nft-fullcone
+kmod-nft-nat
+kmod-nft-nat6
+kmod-nft-offload
+kmod-nft-socket
+kmod-nft-tproxy
+
+# ===== 拨号（AP 不拨号，WAN 都没有）=====
+ppp
+ppp-mod-pppoe
+kmod-ppp
+kmod-mppe
+kmod-pppoe
+kmod-pppox
+kmod-slhc
+luci-proto-ppp
+
+# ===== IPv6 服务端（AP 不做 RA/DHCPv6）=====
+odhcp6c
+odhcpd-ipv6only
+luci-proto-ipv6
+
+# ===== DHCP / DNS：换成精简版 dnsmasq（在 e1-packages.list 里启用）=====
+dnsmasq-full
+dnsmasq_full_dhcp
+dnsmasq_full_dhcpv6
+dnsmasq_full_ipset
+dnsmasq_full_nftset
+dnsmasq_full_tftp
+
+# ===== openssl 命令行 / 下载工具（留 libopenssl 给包管理器用）=====
+openssl-util
+wget-ssl
+curl
+libcurl
+libnghttp2
+libustream-openssl
+luci-lib-nixio_openssl
+ca-certificates
+ca-bundle
+
+# ===== 各种加速 / 隧道 / 诊断 kmod =====
+kmod-sched-core
+kmod-sched-bpf
+kmod-xdp-sockets-diag
+kmod-veth
+kmod-tun
+kmod-macvlan
+kmod-inet-diag
+kmod-tcp-bbr
+kmod-cryptodev
+kmod-asn1-decoder
+kmod-lib-textsearch
+libbpf
+libelf
+libpcap
+
+# ===== 其他用不上的小东西 =====
+block-mount
+coremark
+coreutils
+coreutils-timeout
+shellsync
+nping
+idn2
+libidn2
+libunistring
+lyaml
+libyaml
+microsocks
+dns2tcp
+ipt2socks
+libstdcpp
+procd-ujail
+procd-seccomp
