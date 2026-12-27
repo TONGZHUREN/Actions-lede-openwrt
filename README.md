@@ -3,17 +3,17 @@
 <!-- STATUS:START -->
 ### 编译进度看板
 
-> 自动刷新，每 10 分钟一次（最近更新 **2026-12-27 09:52** 北京时间）。🟢 成功　🔴 失败／取消　🟡 编译中／排队　⚪ 还没开始
+> 自动刷新，每 10 分钟一次（最近更新 **2026-12-27 09:55** 北京时间）。🟢 成功　🔴 失败／取消　🟡 编译中／排队　⚪ 还没开始
 > 百分比 = 本次运行里**已完成的构建步骤 ÷ 总步骤**，编译过程中会实时往上走；点机型名直达那次运行的日志。
 
 | 设备 | 状态 | 进度 | 最近一次 | 耗时 |
 |---|---|---|---|---|
-| [极路由 B70](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/52037868550) | 🟡 编译中 | `██████░░░░` 67% | 12-27 09:26 | 已跑 26 分钟 |
-| [斐讯 N1](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/52038232342) | 🟡 编译中 | `██████░░░░` 67% | 12-27 09:29 | 已跑 22 分钟 |
-| [歌华链 GHL-R-001](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/52039872244) | 🟡 编译中 | `██████░░░░` 67% | 12-27 09:45 | 已跑 7 分钟 |
-| [斐讯 K2P](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/52040517757) | 🟡 编译中 | `█░░░░░░░░░` 12% | 12-27 09:51 | 已跑 0 分钟 |
-| [Cudy TR3000](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/52037973619) | 🟡 编译中 | `██████░░░░` 67% | 12-27 09:27 | 已跑 25 分钟 |
-| [斐讯 E1](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/52037976189) | 🟡 编译中 | `██████░░░░` 65% | 12-27 09:27 | 已跑 25 分钟 |
+| [极路由 B70](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/52037868550) | 🟡 编译中 | `██████░░░░` 67% | 12-27 09:26 | 已跑 29 分钟 |
+| [斐讯 N1](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/52038232342) | 🟡 编译中 | `██████░░░░` 67% | 12-27 09:29 | 已跑 25 分钟 |
+| [歌华链 GHL-R-001](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/52039872244) | 🟡 编译中 | `██████░░░░` 67% | 12-27 09:45 | 已跑 10 分钟 |
+| [斐讯 K2P](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/52040517757) | 🟡 编译中 | `█████░░░░░` 53% | 12-27 09:51 | 已跑 4 分钟 |
+| [Cudy TR3000](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/52037973619) | 🟡 编译中 | `██████░░░░` 67% | 12-27 09:27 | 已跑 28 分钟 |
+| [斐讯 E1](https://github.com/TONGZHUREN/Actions-lede-openwrt/actions/runs/52037976189) | 🟡 编译中 | `██████░░░░` 65% | 12-27 09:27 | 已跑 28 分钟 |
 
 <!-- STATUS:END -->
 
